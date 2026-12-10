@@ -2,18 +2,6 @@
 <resources>
     <string name="app_name" translatable="false">Nanaya</string>
     <string name="tile_unavailable">Launcher verification hook is not ready</string>
-    <string name="font_default">System default</string>
-    <string name="font_sans">Sans serif</string>
-    <string name="font_serif">Serif</string>
-    <string name="font_monospace">Monospace</string>
-    <string name="font_condensed">Condensed</string>
-    <string name="font_noto_sans_cjk">CJK sans · Noto Sans CJK</string>
-    <string name="font_noto_serif_cjk">CJK serif · Noto Serif CJK</string>
-    <string name="font_oppo_chinese">OPPO Sans · Chinese</string>
-    <string name="font_oppo_extended">OPPO Sans · Extended</string>
-    <string name="font_coloros_serif">ColorOS serif</string>
-    <string name="font_system_hans">System sans · Simplified Chinese</string>
-    <string name="font_system_hant">System sans · Traditional Chinese</string>
     <string name="app_clone">Clone</string>
     <string name="app_clone_number">Clone %1$d</string>
     <string name="app_clone_label">%1$s (%2$s)</string>
@@ -32,11 +20,7 @@
     <string name="recent_card_unavailable">This recent-task card cannot be added to a small window.</string>
     <string name="recent_launcher_unsupported">This launcher does not support reading recent-task cards.</string>
     <string name="recent_query_failed">Recent-task query failed.</string>
-    <string name="window_side_left">Small windows on the left</string>
-    <string name="window_side_right">Small windows on the right</string>
-    <string name="window_exit">Exit small-window mode</string>
     <string name="window_drop_background">Release to move to background</string>
-    <string name="open_settings">Open Nanaya settings</string>
     <string name="apps_none_available">No apps available to launch</string>
     <string name="control_video_title">Video</string>
     <string name="control_video_capture">Show video here</string>
@@ -53,6 +37,6 @@
     <string name="content_share_failed">Unable to share this content with this app.</string>
     <string name="content_share_no_target">Drop onto a window containing an app to share.</string>
     <string name="control_video_hide_controls">Hide video controls</string>
-    <string name="control_page_functions">Controls</string>
+    <string name="control_page_secondary">Window</string>
     <string name="control_page_video">Video</string>
 </resources>

@@ -70,9 +70,3 @@ internal fun TextField(value: String, hint: String, onValueChange: (String) -> U
 }
 
 internal const val MAX_TOP_APPS = 36
-internal const val MONITOR_SLOTS = 9
-internal val DEFAULT_MONITOR = listOf(
-    "upload_speed", "memory", "battery_temperature",
-    "download_speed", "cpu_frequency", "cpu_load",
-    "free_storage", "gpu_frequency", "gpu_load",
-)

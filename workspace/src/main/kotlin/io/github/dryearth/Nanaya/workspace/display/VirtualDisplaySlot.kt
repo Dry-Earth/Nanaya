@@ -33,6 +33,7 @@ class VirtualDisplaySlot(
     private var outputConnected = false
     private var activeGeometry: SlotGeometry? = null
     private var layoutProfile: WorkspaceLayoutProfile? = null
+    private var canvasOverride: SlotGeometry? = null
     private var pendingLaunch: Intent? = null
     private var freshSurfaceRequired = false
     private var surfaceGeneration = 1
@@ -60,7 +61,36 @@ class VirtualDisplaySlot(
         if (texture != null) onSurfaceTextureSizeChanged(texture, view.textureView.width, view.textureView.height)
     }
 
-    fun sourceBounds(): WorkspaceLayoutProfile.Source = checkNotNull(layoutProfile).source
+    /** Pin a fixed canvas (e.g. a landscape secondary window) independent of the layout profile. */
+    fun setCanvasOverride(geometry: SlotGeometry?) {
+        if (canvasOverride == geometry) return
+        canvasOverride = geometry
+        val texture = view.textureView.surfaceTexture
+        if (texture != null) onSurfaceTextureSizeChanged(texture, view.textureView.width, view.textureView.height)
+    }
+
+    fun sourceBounds(): WorkspaceLayoutProfile.Source = activeSource()
+
+    private fun activeCanvas(): SlotGeometry =
+        canvasOverride ?: checkNotNull(layoutProfile) { "Recorded layout must precede slot activation" }.canvas
+
+    private fun activeSource(): WorkspaceLayoutProfile.Source {
+        if (canvasOverride != null) {
+            val canvas = canvasOverride!!
+            return WorkspaceLayoutProfile.Source(0, 0, canvas.width, canvas.height)
+        }
+        return checkNotNull(layoutProfile).source
+    }
+
+    private fun activeTransform(width: Int, height: Int): WorkspaceLayoutProfile.PreviewTransform {
+        val canvas = activeCanvas()
+        val source = activeSource()
+        val scale = minOf(width.toFloat() / source.width, height.toFloat() / source.height)
+        return WorkspaceLayoutProfile.PreviewTransform(
+            canvas.width * scale / width, canvas.height * scale / height,
+            (width - source.width * scale) / 2f - source.left * scale,
+            (height - source.height * scale) / 2f - source.top * scale)
+    }
 
     fun isSuspended(): Boolean = suspended
 
@@ -159,12 +189,11 @@ class VirtualDisplaySlot(
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
         if (!active || suspended) return
         if (width <= 0 || height <= 0) return
-        val profile = checkNotNull(layoutProfile) { "Recorded layout must precede slot activation" }
-        val geometry = profile.canvas
+        val geometry = activeCanvas()
         // TextureView resets the producer buffer to its view size during layout.
         // Restore the recorded canvas even when the VirtualDisplay did not resize.
         texture.setDefaultBufferSize(geometry.width, geometry.height)
-        val transform = profile.previewTransform(width, height)
+        val transform = activeTransform(width, height)
         view.textureView.setTransform(Matrix().apply {
             setScale(transform.scaleX, transform.scaleY)
             postTranslate(transform.x, transform.y)
@@ -206,7 +235,7 @@ class VirtualDisplaySlot(
 
     private fun createDisplay(texture: SurfaceTexture, width: Int, height: Int) {
         if (!active || suspended || virtualDisplay != null || width <= 0 || height <= 0) return
-        val geometry = checkNotNull(layoutProfile).canvas
+        val geometry = activeCanvas()
         activeGeometry = geometry
         texture.setDefaultBufferSize(geometry.width, geometry.height)
         onSurfaceTextureSizeChanged(texture, width, height)

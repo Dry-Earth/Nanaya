@@ -11,7 +11,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -35,7 +34,6 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
         source: Bitmap?, target: Bitmap?,
         start: RectF, sourceBounds: RectF, targetBounds: RectF,
         host: FrameLayout,
-        backdrop: Drawable?,
         stationaryBackground: Bitmap?,
         durationMs: Int,
         returningHome: Boolean,
@@ -56,7 +54,7 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
             return
         }
         val token = ++generation
-        val preview = SwapPreviewView(context, source, target, start, sourceBounds, targetBounds, backdrop,
+        val preview = SwapPreviewView(context, source, target, start, sourceBounds, targetBounds,
             stationaryBackground, fadeInPlace)
         // Reuse the non-touchable full-display content panel. Creating and
         // removing another system window can disturb HOME visibility on exchange.
@@ -188,7 +186,6 @@ private class SwapPreviewView(
     private val start: RectF,
     private val sourceBounds: RectF,
     private val targetBounds: RectF,
-    private val backdrop: Drawable?,
     private val stationaryBackground: Bitmap?,
     private val fadeInPlace: Boolean,
 ) : View(context) {
@@ -230,13 +227,7 @@ private class SwapPreviewView(
         // Other slots and the control area remain visible throughout the exchange.
         val save = canvas.save()
         canvas.clipPath(backdropClip)
-        if (backdrop != null) {
-            // Match the workspace surface instead of flashing an opaque black hole.
-            backdrop.setBounds(0, 0, width, height)
-            backdrop.draw(canvas)
-        } else {
-            canvas.drawColor(SCRIM)
-        }
+        canvas.drawColor(SCRIM)
         canvas.restoreToCount(save)
 
         stationaryBackground?.let { canvas.drawBitmap(it, null, sourceBounds, bitmapPaint) }

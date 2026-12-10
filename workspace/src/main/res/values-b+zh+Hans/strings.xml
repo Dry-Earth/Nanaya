@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tile_unavailable">桌面验证钩子尚未就绪</string>
-    <string name="font_default">系统默认</string>
-    <string name="font_sans">无衬线</string>
-    <string name="font_serif">衬线</string>
-    <string name="font_monospace">等宽</string>
-    <string name="font_condensed">窄体</string>
-    <string name="font_noto_sans_cjk">CJK 黑体 · Noto Sans CJK</string>
-    <string name="font_noto_serif_cjk">CJK 宋体 · Noto Serif CJK</string>
-    <string name="font_oppo_chinese">OPPO Sans · 中文</string>
-    <string name="font_oppo_extended">OPPO Sans · 扩展</string>
-    <string name="font_coloros_serif">ColorOS 衬线体</string>
-    <string name="font_system_hans">系统黑体 · 简体中文</string>
-    <string name="font_system_hant">系统黑体 · 繁体中文</string>
     <string name="app_clone">分身</string>
     <string name="app_clone_number">分身 %1$d</string>
     <string name="app_clone_label">%1$s（%2$s）</string>
@@ -31,11 +19,7 @@
     <string name="recent_card_unavailable">当前后台卡片无法加入小窗</string>
     <string name="recent_launcher_unsupported">此桌面暂不支持读取后台卡片</string>
     <string name="recent_query_failed">后台卡片查询失败</string>
-    <string name="window_side_left">小窗靠左</string>
-    <string name="window_side_right">小窗靠右</string>
-    <string name="window_exit">退出小窗模式</string>
     <string name="window_drop_background">松手移到后台</string>
-    <string name="open_settings">打开 Nanaya 设置</string>
     <string name="apps_none_available">没有可启动的 App</string>
     <string name="control_video_title">视频</string>
     <string name="control_video_capture">在此显示视频</string>
@@ -52,6 +36,6 @@
     <string name="content_share_failed">无法在此应用中打开该内容的分享页面。</string>
     <string name="content_share_no_target">请松手到已有应用的小窗上进行分享。</string>
     <string name="control_video_hide_controls">隐藏视频操作</string>
-    <string name="control_page_functions">功能</string>
+    <string name="control_page_secondary">窗口</string>
     <string name="control_page_video">视频</string>
 </resources>

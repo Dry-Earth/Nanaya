@@ -9,25 +9,15 @@ import android.os.Handler
 import android.os.Looper
 import io.github.dryearth.Nanaya.workspace.WorkspaceModule
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
-import io.github.dryearth.Nanaya.workspace.monitoring.WorkspaceMetric
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 data class WorkspaceTopConfig(
-    // Missing mode falls back to legacy custom text or the default icon.
-    val title: String = "",
-    val contentMode: String = TopContentMode.ICON,
-    val showSeconds: Boolean = false,
     val frostStrength: Int = 50,
     val manualAppOrder: Boolean = false,
     val appComponents: List<String> = emptyList(),
-    val textScroll: Boolean = false,
-    val textFontFamily: String = TopTextStyle.DEFAULT_FAMILY,
-    val textSizeSp: Int = TopTextStyle.DEFAULT_SIZE_SP,
-    val textBold: Boolean = false,
-    val textMonet: Boolean = true,
     val statusBarGestureEnabled: Boolean = true,
     val slotBackgroundSwipeEnabled: Boolean = true,
     val autoMinimizeMainOnTopAppSwitch: Boolean = false,
@@ -39,25 +29,14 @@ data class WorkspaceTopConfig(
     val fourFingerGestureBlacklist: Set<String> = emptySet(),
     val blockSystemDragShareEnabled: Boolean = WorkspaceConfigContract.DEFAULT_BLOCK_SYSTEM_DRAG_SHARE_ENABLED,
     val returnAfterSharingEnabled: Boolean = WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
-    val monitorItems: List<String> = WorkspaceMetric.defaultSlots,
 )
 
 object WorkspaceConfigContract {
     const val ACTION_CHANGED = "io.github.dryearth.Nanaya.workspace.action.WORKSPACE_CONFIG_CHANGED"
     const val ACTION_QUERY = "io.github.dryearth.Nanaya.workspace.action.QUERY_WORKSPACE_CONFIG"
-    const val EXTRA_TITLE = "io.github.dryearth.Nanaya.workspace.extra.TOP_TITLE"
-    const val EXTRA_MONITOR_ITEMS = "io.github.dryearth.Nanaya.workspace.extra.MONITOR_ITEMS_V2"
-    internal const val EXTRA_LEGACY_MONITOR_ITEMS = "io.github.dryearth.Nanaya.workspace.extra.MONITOR_ITEMS"
-    const val EXTRA_CONTENT_MODE = "io.github.dryearth.Nanaya.workspace.extra.TOP_CONTENT_MODE"
-    const val EXTRA_SHOW_SECONDS = "io.github.dryearth.Nanaya.workspace.extra.TOP_SHOW_SECONDS"
     const val EXTRA_FROST_STRENGTH = "io.github.dryearth.Nanaya.workspace.extra.FROST_STRENGTH"
     const val EXTRA_APPS = "io.github.dryearth.Nanaya.workspace.extra.TOP_APPS"
     const val EXTRA_MANUAL_APP_ORDER = "io.github.dryearth.Nanaya.workspace.extra.MANUAL_APP_ORDER"
-    const val EXTRA_TEXT_SCROLL = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_SCROLL"
-    const val EXTRA_TEXT_FONT = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_FONT"
-    const val EXTRA_TEXT_SIZE = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_SIZE"
-    const val EXTRA_TEXT_BOLD = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_BOLD"
-    const val EXTRA_TEXT_MONET = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_MONET"
     const val EXTRA_STATUS_BAR_GESTURE_ENABLED = "io.github.dryearth.Nanaya.workspace.extra.STATUS_BAR_GESTURE_ENABLED"
     const val EXTRA_FOUR_FINGER_GESTURE_ENABLED = "io.github.dryearth.Nanaya.workspace.extra.FOUR_FINGER_GESTURE_ENABLED"
     const val EXTRA_FOUR_FINGER_GESTURE_BLOCK_GAMES = "io.github.dryearth.Nanaya.workspace.extra.FOUR_FINGER_GESTURE_BLOCK_GAMES"
@@ -101,19 +80,9 @@ class WorkspaceConfigReceiver : BroadcastReceiver() {
     companion object {
         internal fun readConfig(context: Context): Bundle {
             val settings = SettingsRepository(context).topBarSettings()
-            val visibleMonitorItems = if (settings.monitorHidden) emptyList() else settings.monitorItems
             return Bundle().apply {
-                putString(WorkspaceConfigContract.EXTRA_TITLE, settings.title)
-                putStringArrayList(WorkspaceConfigContract.EXTRA_MONITOR_ITEMS, ArrayList(visibleMonitorItems))
-                putString(WorkspaceConfigContract.EXTRA_CONTENT_MODE, settings.contentMode)
-                putBoolean(WorkspaceConfigContract.EXTRA_SHOW_SECONDS, settings.showSeconds)
                 putInt(WorkspaceConfigContract.EXTRA_FROST_STRENGTH, settings.frostStrength)
                 putBoolean(WorkspaceConfigContract.EXTRA_MANUAL_APP_ORDER, settings.manualAppOrder)
-                putBoolean(WorkspaceConfigContract.EXTRA_TEXT_SCROLL, settings.textScroll)
-                putString(WorkspaceConfigContract.EXTRA_TEXT_FONT, settings.textFontFamily)
-                putInt(WorkspaceConfigContract.EXTRA_TEXT_SIZE, settings.textSizeSp)
-                putBoolean(WorkspaceConfigContract.EXTRA_TEXT_BOLD, settings.textBold)
-                putBoolean(WorkspaceConfigContract.EXTRA_TEXT_MONET, settings.textMonet)
                 putBoolean(WorkspaceConfigContract.EXTRA_STATUS_BAR_GESTURE_ENABLED, settings.statusBarGestureEnabled)
                 putBoolean(WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_ENABLED, settings.fourFingerGestureEnabled)
                 putBoolean(WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_BLOCK_GAMES, settings.fourFingerGestureBlockGames)
@@ -224,41 +193,22 @@ object WorkspaceConfigClient {
     }.onFailure { WorkspaceLog.warn("workspace_config", "Unable to read verified settings snapshot", it) }.getOrNull()
 
     private fun parseConfig(extras: Bundle?): WorkspaceTopConfig? {
-        if (extras == null || !extras.containsKey(WorkspaceConfigContract.EXTRA_CONTENT_MODE) ||
+        if (extras == null || !extras.containsKey(WorkspaceConfigContract.EXTRA_FROST_STRENGTH) ||
             !extras.containsKey(WorkspaceConfigContract.EXTRA_MANUAL_APP_ORDER)) return null
         return WorkspaceTopConfig(
-            monitorItems = extras.getStringArrayList(WorkspaceConfigContract.EXTRA_MONITOR_ITEMS)
-                ?.let(WorkspaceMetric::slots)
-                ?: extras.getStringArrayList(WorkspaceConfigContract.EXTRA_LEGACY_MONITOR_ITEMS)?.let(WorkspaceMetric::slots)
-                ?: WorkspaceMetric.defaultSlots,
             languageTag = extras.getString(WorkspaceConfigContract.EXTRA_LANGUAGE_TAG).orEmpty()
                 .takeIf { it in AppLanguage.languageTags }.orEmpty(),
-            title = extras?.getString(WorkspaceConfigContract.EXTRA_TITLE)
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?: "",
-            contentMode = TopContentMode.resolve(
-                extras?.getString(WorkspaceConfigContract.EXTRA_CONTENT_MODE),
-                extras?.getString(WorkspaceConfigContract.EXTRA_TITLE).orEmpty(),
-            ),
-            showSeconds = extras?.getBoolean(WorkspaceConfigContract.EXTRA_SHOW_SECONDS, false) ?: false,
-            frostStrength = (extras?.getInt(WorkspaceConfigContract.EXTRA_FROST_STRENGTH, 50) ?: 50).coerceIn(0, 100),
-            manualAppOrder = extras?.getBoolean(
+            frostStrength = (extras.getInt(WorkspaceConfigContract.EXTRA_FROST_STRENGTH, 50)).coerceIn(0, 100),
+            manualAppOrder = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_MANUAL_APP_ORDER,
                 false,
-            ) ?: false,
+            ),
             appComponents = extras
-                ?.getStringArrayList(WorkspaceConfigContract.EXTRA_APPS)
+                .getStringArrayList(WorkspaceConfigContract.EXTRA_APPS)
                 .orEmpty(),
-            textScroll = extras?.getBoolean(WorkspaceConfigContract.EXTRA_TEXT_SCROLL, false) ?: false,
-            textFontFamily = TopTextStyle.resolveFamily(extras?.getString(WorkspaceConfigContract.EXTRA_TEXT_FONT)),
-            textSizeSp = (extras?.getInt(WorkspaceConfigContract.EXTRA_TEXT_SIZE, TopTextStyle.DEFAULT_SIZE_SP)
-                ?: TopTextStyle.DEFAULT_SIZE_SP).coerceIn(TopTextStyle.MIN_SIZE_SP, TopTextStyle.MAX_SIZE_SP),
-            textBold = extras?.getBoolean(WorkspaceConfigContract.EXTRA_TEXT_BOLD, false) ?: false,
-            textMonet = extras?.getBoolean(WorkspaceConfigContract.EXTRA_TEXT_MONET, true) ?: true,
-            statusBarGestureEnabled = extras?.getBoolean(
+            statusBarGestureEnabled = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_STATUS_BAR_GESTURE_ENABLED, true,
-            ) ?: true,
+            ),
             fourFingerGestureEnabled = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_ENABLED, true,
             ),
@@ -268,9 +218,9 @@ object WorkspaceConfigClient {
             fourFingerGestureBlacklist = extras.getStringArrayList(
                 WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_BLACKLIST,
             ).orEmpty().filter(String::isNotBlank).toSet(),
-            slotBackgroundSwipeEnabled = extras?.getBoolean(
+            slotBackgroundSwipeEnabled = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_SLOT_BACKGROUND_SWIPE_ENABLED, true,
-            ) ?: true,
+            ),
             blockSystemDragShareEnabled = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_BLOCK_SYSTEM_DRAG_SHARE_ENABLED,
                 WorkspaceConfigContract.DEFAULT_BLOCK_SYSTEM_DRAG_SHARE_ENABLED,
@@ -279,12 +229,12 @@ object WorkspaceConfigClient {
                 WorkspaceConfigContract.EXTRA_RETURN_AFTER_SHARING_ENABLED,
                 WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
             ),
-            autoMinimizeMainOnTopAppSwitch = extras?.getBoolean(
+            autoMinimizeMainOnTopAppSwitch = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_AUTO_MINIMIZE_MAIN, false,
-            ) ?: false,
-            navigationButtonsEnabled = extras?.getBoolean(
+            ),
+            navigationButtonsEnabled = extras.getBoolean(
                 WorkspaceConfigContract.EXTRA_NAVIGATION_BUTTONS_ENABLED, false,
-            ) ?: false,
+            ),
             swapAnimationDurationMs = WorkspaceConfigContract.normalizeSwapAnimationDurationMs(
                 extras.getInt(WorkspaceConfigContract.EXTRA_SWAP_ANIMATION_DURATION_MS,
                     WorkspaceConfigContract.DEFAULT_SWAP_ANIMATION_DURATION_MS),

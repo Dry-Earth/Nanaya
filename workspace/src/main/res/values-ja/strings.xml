@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tile_unavailable">ランチャー検証フックの準備ができていません</string>
-    <string name="font_default">システム標準</string>
-    <string name="font_sans">サンセリフ</string>
-    <string name="font_serif">セリフ</string>
-    <string name="font_monospace">等幅</string>
-    <string name="font_condensed">コンデンス</string>
-    <string name="font_noto_sans_cjk">CJK ゴシック · Noto Sans CJK</string>
-    <string name="font_noto_serif_cjk">CJK 明朝 · Noto Serif CJK</string>
-    <string name="font_oppo_chinese">OPPO Sans · 中国語</string>
-    <string name="font_oppo_extended">OPPO Sans · 拡張</string>
-    <string name="font_coloros_serif">ColorOS セリフ</string>
-    <string name="font_system_hans">システムゴシック · 簡体字中国語</string>
-    <string name="font_system_hant">システムゴシック · 繁体字中国語</string>
     <string name="app_clone">クローン</string>
     <string name="app_clone_number">クローン %1$d</string>
     <string name="app_clone_label">%1$s（%2$s）</string>
@@ -31,11 +19,7 @@
     <string name="recent_card_unavailable">この履歴カードを小ウィンドウに追加できません。</string>
     <string name="recent_launcher_unsupported">このランチャーは履歴カードの読み取りに対応していません。</string>
     <string name="recent_query_failed">履歴タスクの取得に失敗しました。</string>
-    <string name="window_side_left">小ウィンドウを左側に配置</string>
-    <string name="window_side_right">小ウィンドウを右側に配置</string>
-    <string name="window_exit">小ウィンドウモードを終了</string>
     <string name="window_drop_background">指を離してバックグラウンドへ</string>
-    <string name="open_settings">Nanaya の設定を開く</string>
     <string name="apps_none_available">起動できるアプリがありません</string>
     <string name="control_video_title">動画</string>
     <string name="control_video_capture">ここに動画を表示</string>
@@ -52,6 +36,6 @@
     <string name="content_share_failed">このアプリでコンテンツの共有画面を開けません。</string>
     <string name="content_share_no_target">アプリが表示されている小ウィンドウにドロップしてください。</string>
     <string name="control_video_hide_controls">動画の操作ボタンを隠す</string>
-    <string name="control_page_functions">操作</string>
+    <string name="control_page_secondary">ウィンドウ</string>
     <string name="control_page_video">動画</string>
 </resources>
