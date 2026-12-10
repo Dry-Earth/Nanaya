@@ -36,6 +36,9 @@ class TaskSwitcherView(
     var textureView: TextureView = createTextureView()
         private set
 
+    /** When set, every touch is handed to this forwarder instead of the slot gestures. */
+    var touchForwarder: ((MotionEvent) -> Boolean)? = null
+
     private val statusView = TextView(context).apply {
         setTextColor(Color.WHITE)
         textSize = 20f
@@ -95,6 +98,7 @@ class TaskSwitcherView(
             started
         }
         setOnTouchListener { view, event ->
+            touchForwarder?.let { return@setOnTouchListener it(event) }
             if (listener?.onSlotDragTouch(view, event) == true) {
                 backgroundSwipe.cancel()
                 true

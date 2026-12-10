@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tile_unavailable">桌面驗證掛鉤尚未就緒</string>
-    <string name="font_default">系統預設</string>
-    <string name="font_sans">無襯線</string>
-    <string name="font_serif">襯線</string>
-    <string name="font_monospace">等寬</string>
-    <string name="font_condensed">窄體</string>
-    <string name="font_noto_sans_cjk">CJK 黑體 · Noto Sans CJK</string>
-    <string name="font_noto_serif_cjk">CJK 宋體 · Noto Serif CJK</string>
-    <string name="font_oppo_chinese">OPPO Sans · 中文</string>
-    <string name="font_oppo_extended">OPPO Sans · 擴充</string>
-    <string name="font_coloros_serif">ColorOS 襯線體</string>
-    <string name="font_system_hans">系統黑體 · 簡體中文</string>
-    <string name="font_system_hant">系統黑體 · 繁體中文</string>
     <string name="app_clone">分身</string>
     <string name="app_clone_number">分身 %1$d</string>
     <string name="app_clone_label">%1$s（%2$s）</string>
@@ -31,11 +19,7 @@
     <string name="recent_card_unavailable">目前的背景卡片無法加入小視窗</string>
     <string name="recent_launcher_unsupported">此桌面暫不支援讀取背景卡片</string>
     <string name="recent_query_failed">背景卡片查詢失敗</string>
-    <string name="window_side_left">小視窗靠左</string>
-    <string name="window_side_right">小視窗靠右</string>
-    <string name="window_exit">結束小視窗模式</string>
     <string name="window_drop_background">放開以移至背景</string>
-    <string name="open_settings">開啟 Nanaya 設定</string>
     <string name="apps_none_available">沒有可啟動的 App</string>
     <string name="control_video_title">影片</string>
     <string name="control_video_capture">在此顯示影片</string>
@@ -52,6 +36,6 @@
     <string name="content_share_failed">無法在此應用程式中開啟此內容的分享頁面。</string>
     <string name="content_share_no_target">請放開至已有應用程式的小視窗上進行分享。</string>
     <string name="control_video_hide_controls">隱藏影片操作</string>
-    <string name="control_page_functions">功能</string>
+    <string name="control_page_secondary">視窗</string>
     <string name="control_page_video">影片</string>
 </resources>

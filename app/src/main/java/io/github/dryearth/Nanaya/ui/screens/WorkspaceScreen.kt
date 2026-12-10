@@ -52,8 +52,6 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var apps by remember { mutableStateOf<List<LauncherAppRepository.AppEntry>>(emptyList()) }
-    var metrics by remember { mutableStateOf(settings.monitorOptions()) }
-    var fonts by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 
     fun refresh() {
         state = settings.snapshot()
@@ -62,8 +60,6 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             apps = settings.appCatalog()
-            metrics = settings.monitorOptions()
-            fonts = settings.fontFamilies()
         }
         TriggerCoordinator.queryState(context) { result ->
             when (result) {
@@ -152,11 +148,10 @@ fun WorkspaceScreen(onBack: () -> Unit) {
             onToggleWorkspace = { setWorkspace(!active) },
             onAddTile = ::addTile,
         )
-        WorkspaceTopBarSection(state, settings, fonts, ::refresh)
+        WorkspaceTopBarSection(state, settings, ::refresh)
         WorkspaceAppsSection(state, settings, apps, ::refresh)
         WorkspaceInteractionSection(state, settings, ::refresh)
         WorkspaceBlacklistSection(state, settings, apps, ::refresh)
-        WorkspaceMonitorSection(state, settings, metrics, ::refresh)
 
         GlassPanel(tint = Glass.Accent) {
             Text(

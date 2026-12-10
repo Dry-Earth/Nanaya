@@ -1,9 +1,8 @@
 package io.github.dryearth.Nanaya.workspace.systemui
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -11,18 +10,22 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import io.github.dryearth.Nanaya.workspace.R
 import io.github.dryearth.Nanaya.workspace.config.AppLanguage
+import io.github.dryearth.Nanaya.workspace.display.SlotGeometry
 import io.github.dryearth.Nanaya.workspace.display.SlotState
 import io.github.dryearth.Nanaya.workspace.display.SlotTaskCoordinator
 import io.github.dryearth.Nanaya.workspace.display.SlotTaskDrag
 import io.github.dryearth.Nanaya.workspace.display.VirtualDisplaySlot
 import io.github.dryearth.Nanaya.workspace.display.WORKSPACE_SLOT_COUNT
+import io.github.dryearth.Nanaya.workspace.framework.ActivityTaskManagerCompat
 import io.github.dryearth.Nanaya.workspace.framework.TaskSurfaceCompat
+import io.github.dryearth.Nanaya.workspace.framework.WindowContainerTransactionCompat
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.dryearth.Nanaya.workspace.safety.FeatureGate
 import io.github.dryearth.Nanaya.workspace.task.MainTaskPresentationCoordinator
@@ -36,9 +39,6 @@ import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceTransitionSpec
 class WorkspaceWindowController(
     private val context: Context,
     private val mainTaskPresenter: MainTaskPresentationCoordinator,
-    private val onSidebarSideRequested: (SidebarSide) -> Unit,
-    private val onSettingsRequested: () -> Unit,
-    private val onExitRequested: () -> Unit,
     private val onViewportChanged: () -> Unit,
 ) {
     private data class WindowRecord(val view: View, val title: String)
@@ -50,11 +50,12 @@ class WorkspaceWindowController(
     @Volatile private var rotationPanelHosts: List<WorkspacePanelHost> = emptyList()
     private var initialized = false
     private var slotCoordinator: SlotTaskCoordinator? = null
-    private var topAppStrip: TopAppStripView? = null
+    private var appStrip: AppStripView? = null
     private var controlAreaPager: ControlAreaPager? = null
     private var sidebarView: FrameLayout? = null
     private var contentHighlightView: View? = null
     private var slotWindows: List<VirtualDisplaySlot> = emptyList()
+    private var secondarySlot: VirtualDisplaySlot? = null
     private var slotBackgroundSwipeEnabled = true
     private var frostStrength = 50
     private val swapAnimator = WorkspaceSwapAnimator(context)
@@ -62,28 +63,11 @@ class WorkspaceWindowController(
         context, ::geometry, { slotWindows.map { it.view } },
         ::highlightInternalDragTarget, ::dropInternalPayload,
         {
-            topAppStrip?.finishInternalAppDrag()
+            appStrip?.finishInternalAppDrag()
             controlAreaPager?.finishInternalTaskDrag()
         },
     )
-    private val backdropGeneration = java.util.concurrent.atomic.AtomicInteger()
-    private val backdropWorker = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "NanayaWorkspace-Backdrop")
-    }
     private val backdropHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var wallpaperBitmap: android.graphics.Bitmap? = null
-    private var wallpaperRotation = 0
-    private var wallpaperIdentity: String? = null
-    private var topBarGlassKey: GlassKey? = null
-    private var sidebarGlassKey: GlassKey? = null
-    private data class GlassKey(
-        val bitmap: android.graphics.Bitmap?,
-        val originX: Int,
-        val originY: Int,
-        val strength: Int,
-        val wallpaperRotation: Int,
-        val panelRotation: Int,
-    )
     private var homePreview: Bitmap? = null
     private var homePreviewBounds = Rect()
     private val homePreviewGeneration = java.util.concurrent.atomic.AtomicInteger()
@@ -100,48 +84,9 @@ class WorkspaceWindowController(
     private var sidebarSide = SystemServerWorkspaceBridge.sidebarSide(context)
     private var suspended = false
     private var workspaceVisible = false
-    private val wallpaperReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_WALLPAPER_CHANGED -> {
-                    clearHomePreview()
-                    // Retain the displayed frame while the new wallpaper starts rendering.
-                    // OEM live services may change content without changing component/id.
-                    backdropGeneration.incrementAndGet()
-                    wallpaperIdentity = null
-                }
-                Intent.ACTION_USER_PRESENT -> Unit
-                else -> return
-            }
-            if (!suspended) refreshWallpaperBackdrop()
-        }
-    }
 
     init {
-        // Warm the cache before the first workspace entry, including after unlocking.
-        // Window creation is deliberately lazy; wallpaper observation must not be.
-        runCatching {
-            context.registerReceiver(
-                wallpaperReceiver,
-                IntentFilter().apply {
-                    addAction(Intent.ACTION_WALLPAPER_CHANGED)
-                    addAction(Intent.ACTION_USER_PRESENT)
-                },
-                Context.RECEIVER_EXPORTED,
-            )
-        }.onFailure { WorkspaceLog.warn("wallpaper_backdrop", "Wallpaper change listener unavailable", it) }
-        backdropHandler.post { refreshWallpaperBackdrop() }
         mainTaskPresenter.onHomePresented = {
-            backdropHandler.post {
-                // A static wallpaper is already cached. Re-capturing and replacing
-                // the panel drawables while parking the main task into a slot is what
-                // makes the whole workspace look like it refreshed.
-                if (!suspended && workspaceVisible &&
-                    (wallpaperBitmap == null || WorkspaceWallpaperBackdrop.isLive(context))
-                ) {
-                    refreshWallpaperBackdrop()
-                }
-            }
             backdropHandler.postDelayed({
                 if (!suspended && workspaceVisible) captureHomePreview(geometry())
             }, WorkspaceTransitionSpec.DURATION_MS + HOME_PREVIEW_SETTLE_DELAY_MS)
@@ -154,9 +99,8 @@ class WorkspaceWindowController(
         suspended = true
         cancelDragVisuals()
         clearHomePreview()
-        backdropGeneration.incrementAndGet()
         slotCoordinator?.setSuspended(true)
-        topAppStrip?.setWorkspaceVisible(false)
+        secondarySlot?.setSuspended(true)
         controlAreaPager?.setWorkspaceState(workspaceVisible, locked = true)
         // Keep TextureViews attached: GONE/removeView would destroy their virtual displays.
         records.forEach { record ->
@@ -191,7 +135,10 @@ class WorkspaceWindowController(
     }
 
     fun updateSuspendedOutputs(screenAwake: Boolean) {
-        if (workspaceVisible && suspended) slotCoordinator?.updateSuspendedOutputs(screenAwake)
+        if (workspaceVisible && suspended) {
+            slotCoordinator?.updateSuspendedOutputs(screenAwake)
+            secondarySlot?.updateSuspendedOutput(screenAwake)
+        }
     }
 
     private fun resumeContentAfterFrame() {
@@ -203,9 +150,6 @@ class WorkspaceWindowController(
             val geometry = currentGeometry()
             // Commit the retained panel contents before reconnecting virtual
             // displays or querying media sessions through synchronous Binder calls.
-            runCatching { topAppStrip?.setWorkspaceVisible(true) }.onFailure {
-                WorkspaceLog.warn("workspace_unlock", "Top controls resume pending", it)
-            }
             runCatching {
                 controlAreaPager?.setLandscape(geometry.isLandscape, geometry.isControlOnLeft)
                 controlAreaPager?.setWorkspaceState(workspaceVisible, locked = false)
@@ -215,6 +159,9 @@ class WorkspaceWindowController(
             }
             runCatching { slotCoordinator?.setSuspended(false) }.onFailure {
                 WorkspaceLog.warn("workspace_unlock", "Slot outputs resume pending", it)
+            }
+            runCatching { secondarySlot?.setSuspended(false) }.onFailure {
+                WorkspaceLog.warn("workspace_unlock", "Secondary window resume pending", it)
             }
         }
         pendingResumeContent = resumeContent
@@ -273,13 +220,12 @@ class WorkspaceWindowController(
                 .setInterpolator(transitionInterpolator)
                 .start()
         }
-        refreshWallpaperBackdrop()
-        topAppStrip?.setWorkspaceVisible(true)
         controlAreaPager?.setWorkspaceState(visible = true, locked = false)
-        topAppStrip?.refresh()
+        appStrip?.refresh()
         if (FeatureGate.VIRTUAL_DISPLAY_SLOTS.defaultEnabled) {
             slotCoordinator?.activate()
         }
+        activateSecondaryWindow()
         return geometry()
     }
 
@@ -290,9 +236,8 @@ class WorkspaceWindowController(
         cancelDragVisuals()
         clearHomePreview()
         suspended = false
-        backdropGeneration.incrementAndGet()
         slotCoordinator?.deactivate()
-        topAppStrip?.setWorkspaceVisible(false)
+        parkAndDeactivateSecondaryWindow()
         controlAreaPager?.setWorkspaceState(visible = false, locked = false)
         records.forEach { record ->
             val view = record.view
@@ -330,14 +275,13 @@ class WorkspaceWindowController(
         if (workspaceVisible && !suspended) controlAreaPager?.onTasksChanged()
     }
 
-    internal fun energySnapshot() = android.os.Bundle().apply {
-        putInt("slot_count", slotWindows.count { it.displayId() != null })
-        putLong("slot_frames", slotWindows.sumOf { it.contentFrameSequence })
+    fun openFromLauncher(intent: Intent): Result<Unit> {
+        if (canRouteToSecondary() && isLandscapeLaunch(intent)) {
+            return openInSecondaryWindow(intent)
+        }
+        return slotCoordinator?.openFromLauncher(intent)
+            ?: Result.failure(IllegalStateException("Slot coordinator unavailable"))
     }
-
-    fun openFromLauncher(intent: Intent): Result<Unit> = slotCoordinator
-        ?.openFromLauncher(intent)
-        ?: Result.failure(IllegalStateException("Slot coordinator unavailable"))
 
     fun currentGeometry(refreshViewport: Boolean = false): WorkspaceGeometry =
         viewport.geometry(sidebarSide, refreshViewport)
@@ -394,13 +338,12 @@ class WorkspaceWindowController(
         applyWindowGeometry(geometry, refreshControls = !rotationOnly)
         if (rotationOnly) {
             // Only project the existing windows into the new display coordinates.
-            // Their logical content, slot buffers and wallpaper frame stay intact.
-            backdropGeneration.incrementAndGet()
+            // Their logical content and slot buffers stay intact.
             controlAreaPager?.setLandscape(geometry.isLandscape, geometry.isControlOnLeft, refreshHost = false)
         } else {
             sidebarView?.let { applySlotLayout(it, geometry) }
-            refreshWallpaperBackdrop()
         }
+        secondarySlot?.setCanvasOverride(secondaryCanvas(geometry))
         WorkspaceLog.info("workspace_configuration", "Reconfigured geometry=$geometry")
         geometry
     }
@@ -412,9 +355,7 @@ class WorkspaceWindowController(
         sidebarSide = side
         val geometry = geometry()
         applyWindowGeometry(geometry)
-        topAppStrip?.setSidebarSide(side)
         sidebarView?.let { panel -> applySlotLayout(panel, geometry) }
-        applySidebarBackdrop(geometry)
         records.firstOrNull { it.title == "NanayaWorkspaceSidebar" }?.view?.let { sidebar ->
             sidebar.animate().cancel()
             sidebar.translationY = 0f
@@ -457,26 +398,14 @@ class WorkspaceWindowController(
 
         addWindow(
             title = "NanayaWorkspaceTopBar",
-            view = TopAppStripView(
+            view = AppStripView(
                 context = context,
-                initialSidebarSide = sidebarSide,
-                onAppClicked = { intent ->
-                    slotCoordinator?.openInMain(
-                        intent,
-                        autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch(),
-                    )?.onFailure { error ->
-                        WorkspaceLog.warn("top_apps", "Unable to open ${intent.component} in main", error)
-                    }
-                },
-                onSidebarSideRequested = onSidebarSideRequested,
-                onSettingsRequested = onSettingsRequested,
-                onExitRequested = onExitRequested,
+                onAppClicked = ::openWorkspaceApp,
                 onFrostStrengthChanged = { strength ->
                     if (frostStrength != strength) {
                         frostStrength = strength
-                        // Only the material parameters changed: re-apply the glass
-                        // immediately instead of re-capturing the wallpaper.
-                        applyWallpaperBackdrop(geometry())
+                        // Live blur/scrim update; no wallpaper capture involved.
+                        applyGlassPanels()
                     }
                 },
                 onAppDragStarting = { source, intent ->
@@ -485,10 +414,14 @@ class WorkspaceWindowController(
                     )
                 },
                 onAppDragTouch = internalDrag::touch,
-                monitorSlots = ::energySnapshot,
-            ).also { topAppStrip = it }.let { strip ->
+            ).also { strip ->
+                appStrip = strip
+                val secondary = VirtualDisplaySlot(context, SECONDARY_SLOT_INDEX)
+                secondary.setCanvasOverride(secondaryCanvas(geometry))
+                secondary.view.touchForwarder = ::forwardSecondaryTouch
+                secondarySlot = secondary
                 ControlAreaPager(
-                    context, strip,
+                    context, strip, secondary.view,
                     onTaskClicked = { task ->
                         slotCoordinator?.openRecentInMain(task,
                             autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch())
@@ -546,6 +479,7 @@ class WorkspaceWindowController(
             y = geometry.topHeight,
             windowType = windowType,
         )
+        applyGlassPanels()
         if (records.size != EXPECTED_WINDOW_COUNT) {
             records.forEach { record ->
                 try {
@@ -556,8 +490,9 @@ class WorkspaceWindowController(
             }
             records.clear()
             slotCoordinator = null
-            topAppStrip = null
+            appStrip = null
             controlAreaPager = null
+            secondarySlot = null
             sidebarView = null
             contentHighlightView = null
             slotWindows = emptyList()
@@ -647,6 +582,10 @@ class WorkspaceWindowController(
             params.flags or WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
         } else params.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER.inv()
         params.setWallpaperTouchEventsEnabled(false)
+        // Liquid glass: blur whatever is behind the panel (live wallpaper included).
+        if (record.title != "NanayaWorkspaceContentPanel") {
+            params.setBlurBehindRadius(glassBlurRadiusPx())
+        }
         // WorkspaceGeometry explicitly reserves navigation space in display coordinates.
         // FLAG_LAYOUT_IN_SCREEN alone does not disable inset fitting: a bottom navigation
         // inset can make WindowManager shift the entire full-height sidebar upward.
@@ -765,7 +704,7 @@ class WorkspaceWindowController(
         slotWindows.forEachIndexed { index, slot ->
             slot.view.setDropHighlighted(target == WorkspaceInternalDragController.Target.Slot(index))
         }
-        topAppStrip?.setDismissTargetHighlighted(target == WorkspaceInternalDragController.Target.Background)
+        controlAreaPager?.setDismissTargetHighlighted(target == WorkspaceInternalDragController.Target.Background)
         contentHighlightView?.background =
             if (target == WorkspaceInternalDragController.Target.Main) {
                 android.graphics.drawable.GradientDrawable().apply {
@@ -821,7 +760,7 @@ class WorkspaceWindowController(
         fun withoutPreview() {
             try { move() } finally { onFinished() }
         }
-        if (!workspaceVisible || suspended || !WorkspaceWallpaperBackdrop.canCapture(context)) {
+        if (!workspaceVisible || suspended || !canCapture()) {
             withoutPreview()
             return
         }
@@ -855,7 +794,6 @@ class WorkspaceWindowController(
         }
         // Reuse the shared frost thumbnail: it is cached by wallpaper+strength,
         // so the preview matches the panels without redoing the downscale.
-        val backdrop = WorkspaceWallpaperBackdrop.crop(wallpaperBitmap, 0, 0, frostStrength)
         val mainTaskId = if (targetIndex == null) mainTaskPresenter.currentTaskId() else null
         val mainPreview = mainTaskId?.let {
             TaskSurfaceCompat.capturePreview(it, Rect(geometry.availableLeft, geometry.availableTop,
@@ -901,7 +839,6 @@ class WorkspaceWindowController(
             swapAnimator.animate(
                 sourcePreview, targetPreview, start, from, to,
                 host = previewHost,
-                backdrop = backdrop,
                 stationaryBackground = stationaryBackground,
                 durationMs = SystemUiRuntime.swapAnimationDurationMs(),
                 returningHome = parkingMain,
@@ -964,7 +901,7 @@ class WorkspaceWindowController(
         homePreviewCapturePending = true
         homePreviewWorker.execute {
             val result = runCatching {
-                if (token != homePreviewGeneration.get() || !WorkspaceWallpaperBackdrop.canCapture(context)) {
+                if (token != homePreviewGeneration.get() || !canCapture()) {
                     return@runCatching null
                 }
                 val foreground = taskRepository.foregroundTask() ?: return@runCatching null
@@ -987,7 +924,7 @@ class WorkspaceWindowController(
                 val current = currentGeometry()
                 val currentBounds = Rect(current.contentLeft, current.contentTop, current.contentRight, current.contentBottom)
                 if (token != homePreviewGeneration.get() || suspended || !workspaceVisible ||
-                    swapAnimator.isRunning || bounds != currentBounds || !WorkspaceWallpaperBackdrop.canCapture(context)
+                    swapAnimator.isRunning || bounds != currentBounds || !canCapture()
                 ) {
                     snapshot?.recycle()
                     // A lock/configuration change can supersede a slow capture.
@@ -1035,105 +972,117 @@ class WorkspaceWindowController(
         }
     }
 
-    private fun refreshWallpaperBackdrop(attempt: Int = 0) {
-        val geometry = geometry()
-        // Use the last frame immediately; surface capture runs off the UI thread.
-        applyWallpaperBackdrop(geometry)
-        // A static wallpaper does not change between HOME presentations. Re-capturing
-        // it while parking the main task into a slot replaces both panel backgrounds
-        // and makes the whole workspace look like it refreshed.
-        if (canReuseWallpaper(geometry)) return
-        val previous = wallpaperBitmap
-        val generation = backdropGeneration.incrementAndGet()
-        backdropWorker.execute {
-            if (generation != backdropGeneration.get()) return@execute
-            val identity = WorkspaceWallpaperBackdrop.identity(context)
-            val captured = WorkspaceWallpaperBackdrop.capture(
-                context, geometry.screenWidth, geometry.screenHeight,
+    /** Liquid glass: a soft dark scrim on the panel; blur is applied via window params. */
+    private fun applyGlassPanels() {
+        listOf("NanayaWorkspaceTopBar", "NanayaWorkspaceSidebar").forEach { title ->
+            val record = records.firstOrNull { it.title == title } ?: return@forEach
+            (record.view as? WorkspacePanelHost)?.setPanelBackground(
+                android.graphics.drawable.ColorDrawable(glassScrimColor()),
             )
-            val currentIdentity = WorkspaceWallpaperBackdrop.identity(context)
-            // Do not associate a frame taken during a wallpaper change with the
-            // new wallpaper. The next retry will capture the settled surface.
-            val bitmap = captured?.takeUnless {
-                identity != null && currentIdentity != null && identity != currentIdentity
+            val params = record.view.layoutParams as? WindowManager.LayoutParams ?: return@forEach
+            configureWindow(record, params, geometry())
+            windowManager.updateViewLayout(record.view, params)
+        }
+    }
+
+    private fun glassScrimColor(): Int {
+        val fraction = frostStrength.coerceIn(0, 100) / 100f
+        return Color.argb((GLASS_SCRIM_MIN_ALPHA + GLASS_SCRIM_ALPHA_RANGE * fraction).toInt(), 12, 18, 28)
+    }
+
+    private fun glassBlurRadiusPx(): Int {
+        val fraction = frostStrength.coerceIn(0, 100) / 100f
+        if (fraction <= 0f || !windowManager.isCrossWindowBlurEnabled) return 0
+        return (GLASS_MAX_BLUR_DP * context.resources.displayMetrics.density *
+            Math.pow(fraction.toDouble(), 1.5)).toInt()
+    }
+
+    private fun canCapture(): Boolean = runCatching {
+        context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+            context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+    }.getOrDefault(false)
+
+    /** Landscape 16:9 canvas at roughly SECONDARY_CANVAS_HEIGHT_DP logical height. */
+    private fun secondaryCanvas(geometry: WorkspaceGeometry): SlotGeometry {
+        val width = minOf(geometry.screenWidth, geometry.screenHeight)
+        val height = width * 9 / 16
+        return SlotGeometry(width, height, height * 160 / SECONDARY_CANVAS_HEIGHT_DP)
+    }
+
+    private fun activateSecondaryWindow() {
+        val slot = secondarySlot ?: return
+        slot.setCanvasOverride(secondaryCanvas(geometry()))
+        slot.activate()
+    }
+
+    /** Park the secondary display's tasks onto the default display before releasing it. */
+    private fun parkAndDeactivateSecondaryWindow() {
+        val slot = secondarySlot ?: return
+        val displayId = slot.displayId()
+        if (displayId != null) {
+            runCatching {
+                val densityDpi = context.resources.displayMetrics.densityDpi
+                val windowingMode = ActivityTaskManagerCompat.resolveWindowingMode("WINDOWING_MODE_FULLSCREEN")
+                    ?: WINDOWING_MODE_FULLSCREEN_FALLBACK
+                taskRepository.runningTasks()
+                    .filter { it.displayId == displayId && it.token != null }
+                    .forEach { task ->
+                        WindowContainerTransactionCompat.parkInDefaultDisplay(
+                            checkNotNull(task.token), Rect(), densityDpi, windowingMode,
+                        ).getOrThrow()
+                        WorkspaceLog.info("secondary_window", "Parked task=${task.taskId}")
+                    }
+            }.onFailure {
+                WorkspaceLog.warn("secondary_window", "Could not park secondary tasks", it)
             }
-            if (bitmap !== captured) captured?.recycle()
-            val fitted = if (bitmap == null && previous != null &&
-                (previous.width != geometry.screenWidth || previous.height != geometry.screenHeight)
-            ) WorkspaceWallpaperBackdrop.fit(previous, geometry.screenWidth, geometry.screenHeight)
-            else null
-            backdropHandler.post {
-                if (generation != backdropGeneration.get() || !WorkspaceWallpaperBackdrop.canCapture(context)) {
-                    bitmap?.recycle()
-                    fitted?.recycle()
-                    return@post
-                }
-                if (bitmap != null) {
-                    wallpaperBitmap = bitmap
-                    wallpaperRotation = geometry.displayRotation
-                    wallpaperIdentity = currentIdentity ?: identity
-                } else if (fitted != null) {
-                    wallpaperBitmap = fitted
-                    wallpaperRotation = geometry.displayRotation
-                }
-                // A failed capture or identity query must not erase a valid frame.
-                applyWallpaperBackdrop(geometry)
-                // A waking live engine can briefly expose its initial frame even
-                // when capture succeeds. Refresh again after it has started drawing.
-                if (attempt < BACKDROP_SETTLE_REFRESHES ||
-                    (bitmap == null && attempt < BACKDROP_MAX_RETRIES)
-                ) {
-                    backdropHandler.postDelayed({
-                        if (generation == backdropGeneration.get() && !suspended &&
-                            workspaceVisible
-                        ) refreshWallpaperBackdrop(attempt + 1)
-                    }, minOf(1_000L, 200L * (attempt + 1)))
-                }
-            }
+        }
+        slot.deactivate()
+    }
+
+    private fun canRouteToSecondary(): Boolean =
+        workspaceVisible && !suspended && secondarySlot != null
+
+    private fun isLandscapeLaunch(intent: Intent): Boolean = runCatching {
+        val info = intent.resolveActivityInfo(context.packageManager, 0) ?: return@runCatching false
+        info.screenOrientation in LANDSCAPE_ORIENTATIONS
+    }.getOrDefault(false)
+
+    private fun openWorkspaceApp(intent: Intent) {
+        if (canRouteToSecondary() && isLandscapeLaunch(intent)) {
+            openInSecondaryWindow(intent)
+            return
+        }
+        slotCoordinator?.openInMain(
+            intent,
+            autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch(),
+        )?.onFailure { error ->
+            WorkspaceLog.warn("top_apps", "Unable to open ${intent.component} in main", error)
         }
     }
 
-    private fun applyWallpaperBackdrop(geometry: WorkspaceGeometry) {
-        val panel = geometry.rotatedTo(0)
-        val topKey = GlassKey(wallpaperBitmap,
-            panel.controlLeft, panel.controlTop, frostStrength,
-            wallpaperRotation, panel.displayRotation)
-        if (topBarGlassKey != topKey) {
-            (records.firstOrNull { it.title == "NanayaWorkspaceTopBar" }?.view as? WorkspacePanelHost)?.setPanelBackground(
-                WorkspaceWallpaperBackdrop.crop(wallpaperBitmap, panel.controlLeft, panel.controlTop,
-                    frostStrength, wallpaperRotation, panel.displayRotation),
-            )
-            topBarGlassKey = topKey
-        }
-        topAppStrip?.setMonitorWallpaperLight(WorkspaceWallpaperBackdrop.isLight(
-            wallpaperBitmap, panel.controlLeft, panel.controlTop, panel.controlWidth, panel.controlHeight,
-        ))
-        applySidebarBackdrop(geometry)
-    }
-
-    private fun applySidebarBackdrop(geometry: WorkspaceGeometry) {
-        val panel = geometry.rotatedTo(0)
-        val sideKey = GlassKey(wallpaperBitmap,
-            panel.sidebarLeft, panel.sidebarTop, frostStrength,
-            wallpaperRotation, panel.displayRotation)
-        if (sidebarGlassKey != sideKey) {
-            (records.firstOrNull { it.title == "NanayaWorkspaceSidebar" }?.view as? WorkspacePanelHost)?.setPanelBackground(
-                WorkspaceWallpaperBackdrop.crop(wallpaperBitmap, panel.sidebarLeft, panel.sidebarTop,
-                    frostStrength, wallpaperRotation, panel.displayRotation),
-            )
-            sidebarGlassKey = sideKey
+    private fun openInSecondaryWindow(intent: Intent): Result<Unit> {
+        val slot = secondarySlot
+            ?: return Result.failure(IllegalStateException("Secondary window unavailable"))
+        controlAreaPager?.showSecondaryPage()
+        return slot.launch(intent).onFailure { error ->
+            WorkspaceLog.warn("secondary_window", "Unable to open ${intent.component}", error)
         }
     }
 
-    private fun canReuseWallpaper(geometry: WorkspaceGeometry): Boolean {
-        val bitmap = wallpaperBitmap ?: return false
-        if (bitmap.isRecycled || bitmap.width != geometry.screenWidth ||
-            bitmap.height != geometry.screenHeight
-        ) return false
-        // Live engines can repaint without changing the wallpaper component/id.
-        if (WorkspaceWallpaperBackdrop.isLive(context)) return false
-        val identity = WorkspaceWallpaperBackdrop.identity(context) ?: return false
-        return identity == wallpaperIdentity
+    /** Re-target panel-local touches into the letterboxed secondary display. */
+    private fun forwardSecondaryTouch(event: MotionEvent): Boolean {
+        val slot = secondarySlot ?: return false
+        if (!workspaceVisible || suspended) return false
+        val displayId = slot.displayId() ?: return false
+        val canvas = slot.geometry() ?: return false
+        val view = slot.view
+        if (view.width <= 0 || view.height <= 0) return false
+        val scale = minOf(view.width / canvas.width.toFloat(), view.height / canvas.height.toFloat())
+        if (scale <= 0f) return false
+        val offsetX = (view.width - canvas.width * scale) / 2f
+        val offsetY = (view.height - canvas.height * scale) / 2f
+        SecondaryWindowInput.inject(context, event, displayId, scale, offsetX, offsetY)
+        return true
     }
 
     private fun logicalSidebarSide(geometry: WorkspaceGeometry): SidebarSide =
@@ -1148,8 +1097,18 @@ class WorkspaceWindowController(
 
     private companion object {
         const val EXPECTED_WINDOW_COUNT = 3
-        const val BACKDROP_SETTLE_REFRESHES = 2
-        const val BACKDROP_MAX_RETRIES = 8
+        const val SECONDARY_SLOT_INDEX = WORKSPACE_SLOT_COUNT
+        const val SECONDARY_CANVAS_HEIGHT_DP = 400
+        const val GLASS_MAX_BLUR_DP = 100
+        const val GLASS_SCRIM_MIN_ALPHA = 18
+        const val GLASS_SCRIM_ALPHA_RANGE = 74
+        const val WINDOWING_MODE_FULLSCREEN_FALLBACK = 1
+        val LANDSCAPE_ORIENTATIONS = setOf(
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+        )
         const val HOME_PREVIEW_SETTLE_DELAY_MS = 100L
         const val RESUME_FRAME_FALLBACK_DELAY_MS = 250L
         const val WORKSPACE_ENTER_DURATION_MS = WorkspaceTransitionSpec.DURATION_MS

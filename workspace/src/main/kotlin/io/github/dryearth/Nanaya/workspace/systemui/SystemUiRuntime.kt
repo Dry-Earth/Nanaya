@@ -21,8 +21,6 @@ import io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigClient
 import io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract
 import io.github.dryearth.Nanaya.workspace.config.WorkspaceTopConfig
 import io.github.dryearth.Nanaya.workspace.framework.TaskSurfaceCompat
-import io.github.dryearth.Nanaya.workspace.monitoring.WorkspaceEnergyContract
-import io.github.dryearth.Nanaya.workspace.monitoring.WorkspaceEnergyDiagnostics
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.dryearth.Nanaya.workspace.task.MainTaskPresentationCoordinator
 import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
@@ -198,9 +196,6 @@ object SystemUiRuntime {
             windowController = WorkspaceWindowController(
                 context = applicationContext,
                 mainTaskPresenter = mainTaskPresenter,
-                onSidebarSideRequested = ::setSidebarSideFromTopBar,
-                onSettingsRequested = ::openSettingsFromTopBar,
-                onExitRequested = ::closeWorkspaceFromGesture,
                 onViewportChanged = ::reconfigureForViewport,
             )
             workspaceController = WorkspaceController(
@@ -262,20 +257,6 @@ object SystemUiRuntime {
             // can show an app's thumbnail even though it was captured while the workspace was closed.
             ResidentTaskSnapshotListener.start()
             SystemUiGestureMonitor.install(applicationContext, ::onGestureConfirmed)
-            runCatching {
-                WorkspaceEnergyContract.register(applicationContext, lifecycleHandler) {
-                    windowController.energySnapshot().apply {
-                        putInt("version", 1)
-                        putInt("pid", android.os.Process.myPid())
-                        putLong("elapsed_ms", android.os.SystemClock.elapsedRealtime())
-                        putLong("cpu_ms", android.os.Process.getElapsedCpuTime())
-                        putBoolean("active", workspaceController.isActive())
-                        putBoolean("suspended", workspaceController.isSuspended())
-                        putLong("task_queries", WorkspaceEnergyDiagnostics.taskQueries.get())
-                        putLong("preview_captures", WorkspaceEnergyDiagnostics.previewCaptures.get())
-                    }
-                }
-            }.onFailure { WorkspaceLog.warn("energy_monitor", "Runtime snapshot unavailable", it) }
             Handler(Looper.getMainLooper()).post {
                 SystemServerWorkspaceBridge.publish(applicationContext, false)
                 WorkspaceStateBridge.requestInactiveFromSystemUi(applicationContext)
@@ -348,21 +329,6 @@ object SystemUiRuntime {
         }
     }
 
-    fun closeWorkspaceFromGesture() {
-        if (::workspaceController.isInitialized) {
-            workspaceController.setActive(false)
-        }
-        if (::applicationContext.isInitialized) {
-            TriggerBroadcastContract.systemUiSetIntent(applicationContext, false)?.let { intent ->
-                applicationContext.sendBroadcast(intent)
-            }
-            applicationContext.sendBroadcast(
-                TriggerBroadcastContract.assistantScreenSetIntent(applicationContext, false),
-            )
-            WorkspaceStateBridge.requestInactiveFromSystemUi(applicationContext)
-        }
-    }
-
     private fun setWorkspaceFromPinchGesture(active: Boolean) {
         if (!workspaceConfigReady || !workspaceConfig.fourFingerGestureEnabled ||
             !::workspaceController.isInitialized || !isScreenReady() || isKeyguardLocked(applicationContext) ||
@@ -394,12 +360,6 @@ object SystemUiRuntime {
         )
     }
 
-    private fun setSidebarSideFromTopBar(side: SidebarSide) {
-        if (::workspaceController.isInitialized && !workspaceController.setSidebarSide(side)) {
-            WorkspaceLog.warn("sidebar_side", "Unable to switch side=$side")
-        }
-    }
-
     private fun reconfigureForViewport() {
         if (!::workspaceController.isInitialized || !workspaceController.isActive() ||
             workspaceController.isSuspended()) return
@@ -408,26 +368,6 @@ object SystemUiRuntime {
             publishWorkspaceSurfaceState(false)
             WorkspaceStateBridge.requestInactiveFromSystemUi(applicationContext)
         }
-    }
-
-    private fun openSettingsFromTopBar() {
-        val intent = runCatching { TriggerBroadcastContract.settingsIntent() }
-            .onFailure { WorkspaceLog.warn("top_settings", "Module launch intent unavailable", it) }
-            .getOrNull()
-        if (intent == null) {
-            WorkspaceLog.warn("top_settings", "Module launch intent unavailable")
-            return
-        }
-        if (::workspaceController.isInitialized && workspaceController.isActive()) {
-            // Use the same task/display coordination as a launcher click, including
-            // an existing Nanaya workspace task in a slot. Opening settings must retain workspace.
-            if (!workspaceController.openFromLauncher(intent)) {
-                WorkspaceLog.warn("top_settings", "Unable to open settings in workspace")
-            }
-            return
-        }
-        runCatching { applicationContext.startActivity(intent) }
-            .onFailure { WorkspaceLog.warn("top_settings", "Unable to open settings", it) }
     }
 
     private val lifecycleReceiver = object : BroadcastReceiver() {
