@@ -110,82 +110,65 @@ object WorkspaceWallpaperBackdrop {
     fun crop(bitmap: Bitmap?, originX: Int, originY: Int, strength: Int,
         sourceRotation: Int = 0, targetRotation: Int = 0): Drawable {
         val clamped = strength.coerceIn(0, 100)
-        // Record the shared blur before the first panel draw, otherwise the first
-        // frame after a background swap can show the plain tint for one frame.
-        if (bitmap != null && clamped > 0) blurredWallpaper(bitmap, clamped)
+        // Prepare the frost thumbnail before the first panel draw so the first
+        // frame after a background swap already shows the finished material.
+        if (bitmap != null && clamped > 0) frostedWallpaper(bitmap, clamped)
         return WallpaperCropDrawable(bitmap, originX, originY, clamped,
             (targetRotation - sourceRotation + 4) % 4)
     }
 
-    // The top bar, sidebar and exchange preview all draw the same wallpaper. A
-    // RenderNode records the GPU blur once per wallpaper/strength instead of once
-    // per drawable: re-recording a full-screen effect for every panel is what
-    // evicts the neighbouring texture and makes the workspace look refreshed.
-    private val blurLock = Any()
-    private var blurSource: Bitmap? = null
-    private var blurStrength = -1
-    private var blurNode: android.graphics.RenderNode? = null
+    // The top bar, sidebar and exchange preview all draw the same wallpaper, so
+    // the frost thumbnail is computed once per wallpaper/strength. It is a plain
+    // software bitmap: unlike a GPU blur RenderEffect layer, it cannot silently
+    // come back empty when a panel surface is re-created on workspace re-entry.
+    private val frostLock = Any()
+    private var frostSource: Bitmap? = null
+    private var frostStrength = -1
+    private var frostBitmap: Bitmap? = null
 
-    internal fun blurredWallpaper(bitmap: Bitmap?, strength: Int): android.graphics.RenderNode? {
+    /**
+     * Strength-sized wallpaper thumbnail. Drawn bilinearly upscaled it reads as a
+     * smooth matte frost; the smaller the thumbnail, the heavier the frost.
+     */
+    internal fun frostedWallpaper(bitmap: Bitmap?, strength: Int): Bitmap? {
         if (bitmap == null || bitmap.isRecycled || strength <= 0) return null
-        synchronized(blurLock) {
-            if (blurSource === bitmap && blurStrength == strength) return blurNode
+        synchronized(frostLock) {
+            if (frostSource === bitmap && frostStrength == strength) return frostBitmap
             val fraction = strength / 100f
             // A 1.5 curve keeps the low half of the slider usable while making the
             // middle and top distinctly frosted instead of nearly clear.
-            val density = android.content.res.Resources.getSystem().displayMetrics.density
-            // Very large blur radii can fail to allocate the offscreen layer on
-            // some GPUs (the node then draws nothing). Cap the radius at the value
-            // that has always rendered, and keep the stronger 1.5 curve below it.
-            val radius = (40f * fraction.pow(1.5f) * density)
-                .coerceAtMost(32f * density)
-                .coerceAtLeast(0.01f)
-            val node = android.graphics.RenderNode("NanayaWorkspace-FrostedWallpaper").apply {
-                setPosition(0, 0, bitmap.width, bitmap.height)
-                val recording = beginRecording(bitmap.width, bitmap.height)
-                recording.drawBitmap(bitmap, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
-                endRecording()
-                setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                    radius.coerceAtLeast(0.01f), radius.coerceAtLeast(0.01f),
-                    android.graphics.Shader.TileMode.CLAMP,
-                ))
-            }
-            blurSource = bitmap
-            blurStrength = strength
-            blurNode = node
-            return node
+            val target = (640f / (1f + 9f * fraction.pow(1.5f))).coerceAtLeast(24f)
+            val frosted = downscale(bitmap, target) ?: return frostBitmap
+            val previous = frostBitmap
+            frostBitmap = frosted
+            frostSource = bitmap
+            frostStrength = strength
+            if (previous !== frosted && previous != null && !previous.isRecycled) previous.recycle()
+            return frosted
         }
     }
 
-    // A tiny copy of the wallpaper that is always ready to draw. The GPU blur
-    // RenderNode can come back empty for the first frame of a re-created panel
-    // surface (for example while a swap re-synthesizes display 0), which briefly
-    // shows the raw wallpaper or a white desktop through the panel. Painting this
-    // cheap approximation underneath guarantees the panel never goes blank.
-    private var fallbackSource: Bitmap? = null
-    private var fallbackBitmap: Bitmap? = null
-
-    internal fun frostedFallback(bitmap: Bitmap): Bitmap? {
-        if (bitmap.isRecycled || bitmap.config == Bitmap.Config.HARDWARE) return null
-        synchronized(blurLock) {
-            if (fallbackSource === bitmap) return fallbackBitmap
-            val longest = maxOf(bitmap.width, bitmap.height)
-            // Enough resolution to read as a soft blur, not as mosaic blocks, if the
-            // GPU blur layer is unavailable and this fallback is all that is painted.
-            val scale = 480f / longest.coerceAtLeast(1)
-            if (scale >= 1f) return null
-            val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
-            val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
-            val previous = fallbackBitmap
-            val small = runCatching {
-                Bitmap.createScaledBitmap(bitmap, width, height, true)
-            }.getOrNull() ?: return null
-            fallbackBitmap = small
-            fallbackSource = bitmap
-            if (previous !== small && previous != null && !previous.isRecycled) previous.recycle()
-            return small
+    private fun downscale(source: Bitmap, targetMax: Float): Bitmap? = runCatching {
+        var current = source
+        // Halving steps keep the bilinear filter smooth; one large jump aliases.
+        while (maxOf(current.width, current.height) / 2f >= targetMax) {
+            val halved = Bitmap.createScaledBitmap(current,
+                (current.width + 1) / 2, (current.height + 1) / 2, true)
+            if (current !== source) current.recycle()
+            current = halved
         }
-    }
+        if (current === source || maxOf(current.width, current.height) > targetMax) {
+            val scale = (targetMax / maxOf(current.width, current.height)).coerceAtMost(1f)
+            val fitted = Bitmap.createScaledBitmap(current,
+                (current.width * scale).toInt().coerceAtLeast(1),
+                (current.height * scale).toInt().coerceAtLeast(1), true)
+            if (fitted !== current && current !== source) current.recycle()
+            current = fitted
+        }
+        current
+    }.onFailure { error ->
+        WorkspaceLog.warn("wallpaper_backdrop", "Unable to frost wallpaper", error)
+    }.getOrNull()
 
     /** Live wallpapers repaint without changing the wallpaper component/id. */
     fun isLive(context: Context): Boolean = runCatching {
@@ -227,7 +210,7 @@ private class WallpaperCropDrawable(
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun draw(canvas: Canvas) {
-        val source = bitmap ?: run {
+        val source = bitmap?.takeUnless { it.isRecycled } ?: run {
             // Until the first capture, let the requested system wallpaper show
             // through instead of covering the control area and empty slots in black.
             drawTint(canvas)
@@ -241,15 +224,13 @@ private class WallpaperCropDrawable(
             2 -> { canvas.translate(source.width.toFloat(), source.height.toFloat()); canvas.rotate(180f) }
             3 -> { canvas.translate(source.height.toFloat(), 0f); canvas.rotate(90f) }
         }
-        val node = WorkspaceWallpaperBackdrop.blurredWallpaper(source, strength)
-        if (node != null && canvas.isHardwareAccelerated) {
-            // Base layer first: if the blur effect is not ready yet this frame the
-            // panel still paints wallpaper instead of turning into the desktop.
-            WorkspaceWallpaperBackdrop.frostedFallback(source)?.let { small ->
-                fullSize.set(0f, 0f, source.width.toFloat(), source.height.toFloat())
-                canvas.drawBitmap(small, null, fullSize, paint)
-            }
-            canvas.drawRenderNode(node)
+        val frosted = WorkspaceWallpaperBackdrop.frostedWallpaper(source, strength)
+        if (frosted != null && !frosted.isRecycled) {
+            // A single deterministic layer: the strength-sized thumbnail upscaled
+            // over the full wallpaper area reads as smooth matte frost on every
+            // surface and every frame, software canvas included.
+            fullSize.set(0f, 0f, source.width.toFloat(), source.height.toFloat())
+            canvas.drawBitmap(frosted, null, fullSize, paint)
         } else {
             canvas.drawBitmap(source, 0f, 0f, paint)
         }

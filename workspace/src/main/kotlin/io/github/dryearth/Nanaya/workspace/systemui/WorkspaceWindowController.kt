@@ -853,9 +853,8 @@ class WorkspaceWindowController(
                 return
             }
         }
-        // Reuse the shared frosted layer instead of recording another full-screen
-        // blur: the render node is cached by wallpaper+strength, so the preview
-        // matches the panels without evicting their textures (the old "flash").
+        // Reuse the shared frost thumbnail: it is cached by wallpaper+strength,
+        // so the preview matches the panels without redoing the downscale.
         val backdrop = WorkspaceWallpaperBackdrop.crop(wallpaperBitmap, 0, 0, frostStrength)
         val mainTaskId = if (targetIndex == null) mainTaskPresenter.currentTaskId() else null
         val mainPreview = mainTaskId?.let {
