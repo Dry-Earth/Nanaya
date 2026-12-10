@@ -46,7 +46,7 @@ jobs:
           echo "${{ secrets.BUTLER_KEYSTORE_BASE64 }}" | base64 -d > signing/release.jks
           ls -l signing/release.jks
 
-      - name: Build debug and release
+      - name: Build release
         env:
           BUTLER_STORE_FILE: ${{ github.workspace }}/signing/release.jks
           BUTLER_STORE_PASSWORD: ${{ secrets.BUTLER_STORE_PASSWORD }}
@@ -54,20 +54,18 @@ jobs:
           BUTLER_KEY_PASSWORD: ${{ secrets.BUTLER_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon assembleDebug assembleRelease \
+          ./gradlew --no-daemon assembleRelease \
             -PbutlerCompileSdk=$BUTLER_COMPILE_SDK \
             -PbutlerTargetSdk=$BUTLER_COMPILE_SDK 2>&1 | tee build.log
           if [ "${PIPESTATUS[0]}" != "0" ]; then
             exit 1
           fi
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: solid-butler-apk
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Publish release
