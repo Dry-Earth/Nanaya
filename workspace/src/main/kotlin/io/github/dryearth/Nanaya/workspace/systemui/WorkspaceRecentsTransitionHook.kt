@@ -24,11 +24,38 @@ internal object WorkspaceRecentsTransitionHook {
     private const val MODE_CLOSE = 2
     private const val MODE_TO_FRONT = 3
     private const val MODE_TO_BACK = 4
+    private const val ACTIVITY_TYPE_HOME = 2
 
     private class Card(
         val id: Int, val surface: SurfaceControl, val info: Any?,
         val finish: SurfaceControl.Transaction, val opening: Boolean,
     )
+
+    /** Finish-frame settlement for a root-scaled recents handoff. */
+    private class Handoff(
+        val id: Int, val surface: SurfaceControl,
+        val finish: SurfaceControl.Transaction, val home: Boolean,
+    )
+
+    /**
+     * AOSP exposes per-display animation roots on TransitionInfo (API 34+).
+     * Scaling that root contains an entire native recents or launch animation
+     * inside the workspace content area without fighting the per-frame leash
+     * writes of Shell or the launcher.
+     */
+    private class RootApi(findRootIndex: Method, getRoot: Method) {
+        private val findRootIndex = findRootIndex
+        private val getRoot = getRoot
+        private val getLeash = runCatching { getRoot.returnType.getMethod("getLeash") }.getOrNull()
+
+        fun display0Leash(info: Any): SurfaceControl? = runCatching {
+            val leashMethod = getLeash ?: return null
+            val index = findRootIndex.invoke(info, Display.DEFAULT_DISPLAY) as? Int ?: return null
+            if (index < 0) return null
+            val root = getRoot.invoke(info, index) ?: return null
+            (leashMethod.invoke(root) as? SurfaceControl)?.takeIf { it.isValid }
+        }.getOrNull()
+    }
 
     /**
      * ColorOS exposes the task a recents transition started from through
@@ -90,15 +117,102 @@ internal object WorkspaceRecentsTransitionHook {
                     ArrayMap::class.java, transaction, transaction)
                 .apply { isAccessible = true }
         }.getOrNull()
+        val rootApi = runCatching {
+            RootApi(
+                infoType.getMethod("findRootIndex", Int::class.javaPrimitiveType),
+                infoType.getMethod("getRoot", Int::class.javaPrimitiveType),
+            )
+        }.getOrNull()
 
         // These callbacks run on Shell's transition executor. Merged transitions finish with their owner.
         val cards = mutableMapOf<IBinder, MutableList<Card>>()
+        val handoffs = mutableMapOf<IBinder, MutableList<Handoff>>()
+
+        fun activityTypeOf(task: ActivityManager.RunningTaskInfo): Int = runCatching {
+            task.javaClass.getMethod("getActivityType").invoke(task) as Int
+        }.getOrDefault(0)
+
+        /**
+         * Signature-based recents handling for AOSP. ColorOS names its recents
+         * transition type and reports the opening task; AOSP reports neither, so
+         * the direction is derived from the change modes instead: HOME opening
+         * with the main task closing is the swipe-up into overview, HOME closing
+         * with a fullscreen task opening is a launch out of the fitted overview.
+         * Both are contained by scaling the transition's animation root.
+         */
+        fun handleRootScaledRecents(
+            token: IBinder, info: Any, changes: List<Any>,
+            start: SurfaceControl.Transaction, finish: SurfaceControl.Transaction,
+        ): Boolean {
+            val api = rootApi ?: return false
+            data class Entry(
+                val change: Any, val task: ActivityManager.RunningTaskInfo,
+                val mode: Int, val leash: SurfaceControl, val home: Boolean,
+            )
+            val entries = changes.mapNotNull { change ->
+                val task = taskInfo.invoke(change) as? ActivityManager.RunningTaskInfo
+                    ?: return@mapNotNull null
+                val leash = surface.invoke(change) as? SurfaceControl ?: return@mapNotNull null
+                if (!leash.isValid) return@mapNotNull null
+                Entry(change, task, mode.invoke(change) as Int, leash,
+                    activityTypeOf(task) == ACTIVITY_TYPE_HOME)
+            }
+            val home = entries.firstOrNull { it.home } ?: return false
+            val app = entries.firstOrNull { !it.home }
+            val homeOpening = home.mode == MODE_OPEN || home.mode == MODE_TO_FRONT
+            val homeClosing = home.mode == MODE_CLOSE || home.mode == MODE_TO_BACK
+            val launching = homeClosing && app != null &&
+                (app.mode == MODE_OPEN || app.mode == MODE_TO_FRONT) &&
+                TaskSurfaceCompat.ownsMainTask(home.task.taskId) &&
+                !TaskSurfaceCompat.ownsMainTask(app.task.taskId)
+            val enteringRecents = homeOpening &&
+                (app == null || app.mode == MODE_CLOSE || app.mode == MODE_TO_BACK)
+            if (!launching && !enteringRecents) return false
+            val geometry = SystemUiRuntime.cardAnimationGeometry() ?: return false
+            if (!isFullscreenMainTask(home.task, home.change, startRotation, endRotation, geometry)) return false
+            if (app != null &&
+                !isFullscreenMainTask(app.task, app.change, startRotation, endRotation, geometry)
+            ) return false
+            val root = api.display0Leash(info) ?: return false
+            if (launching && app != null) {
+                // A launch out of the fitted overview: release HOME's fitted frame
+                // (the scaled root now provides it) and track the opening task so
+                // its finish frame lands in the content area.
+                TaskSurfaceCompat.releaseForRootScaledRecents(home.task.taskId, start, home.leash)
+                TaskSurfaceCompat.scaleRecentsRoot(start, root, geometry)
+                val card = Card(app.task.taskId, app.leash, info, finish, true)
+                cards.getOrPut(token) { mutableListOf() }.add(card)
+                TaskSurfaceCompat.trackCardAnimation(card.id, card)
+                WorkspaceLog.info("workspace_recents_handoff",
+                    "Root-scaled launch taskId=${app.task.taskId} from overview")
+                return true
+            }
+            if (enteringRecents) {
+                // The swipe-up into overview: release the fitted main task and HOME,
+                // scale the root, and settle both in the finish transaction.
+                if (app != null) {
+                    TaskSurfaceCompat.releaseForRootScaledRecents(app.task.taskId, start, app.leash)
+                }
+                TaskSurfaceCompat.releaseForRootScaledRecents(home.task.taskId, start, home.leash)
+                TaskSurfaceCompat.scaleRecentsRoot(start, root, geometry)
+                TaskSurfaceCompat.beginRecentsHandoff()
+                val list = handoffs.getOrPut(token) { mutableListOf() }
+                list.add(Handoff(home.task.taskId, home.leash, finish, true))
+                if (app != null) list.add(Handoff(app.task.taskId, app.leash, finish, false))
+                WorkspaceLog.info("workspace_recents_handoff",
+                    "Root-scaled recents entry homeId=${home.task.taskId} appId=${app?.task?.taskId}")
+                return true
+            }
+            return false
+        }
+
         fun observeReady(token: IBinder, info: Any, start: SurfaceControl.Transaction, finish: SurfaceControl.Transaction) {
             val type = getType.invoke(info)
+            val changes = (getChanges.invoke(info) as List<*>).filterNotNull()
+            if (oem == null && handleRootScaledRecents(token, info, changes, start, finish)) return
             val opening = type == TRANSIT_TO_FRONT || type == TRANSIT_OPEN
             if (!opening && type != recentsType) return
             val geometry = SystemUiRuntime.cardAnimationGeometry() ?: return
-            val changes = getChanges.invoke(info) as List<*>
             if (opening) {
                 val openingId = oem?.openingTaskId(info)
                 for (change in changes.filterNotNull()) {
@@ -158,18 +272,45 @@ internal object WorkspaceRecentsTransitionHook {
                         when (method.name) {
                             "onTransitionReady" -> observeReady(token, args[1], args[2] as SurfaceControl.Transaction,
                                 args[3] as SurfaceControl.Transaction)
-                            "onTransitionMerged" -> cards.remove(token)?.let {
-                                cards.getOrPut(args[1] as IBinder) { mutableListOf() }.addAll(it)
-                            }
-                            "onTransitionFinished" -> cards.remove(token)?.let { finished ->
-                                val geometry = runCatching { SystemUiRuntime.cardAnimationGeometry() }.getOrNull()
-                                finished.forEach { card ->
-                                    runCatching {
-                                        TaskSurfaceCompat.finishCardAnimation(card.id, card, card.finish, card.surface,
-                                            geometry, card.opening && args[1] != true)
-                                    }.onFailure { WorkspaceLog.warn("workspace_recents_handoff", "Unable to settle task ${card.id}", it) }
+                            "onTransitionMerged" -> {
+                                cards.remove(token)?.let {
+                                    cards.getOrPut(args[1] as IBinder) { mutableListOf() }.addAll(it)
                                 }
-                                SystemUiRuntime.onTasksChanged()
+                                handoffs.remove(token)?.let {
+                                    handoffs.getOrPut(args[1] as IBinder) { mutableListOf() }.addAll(it)
+                                }
+                            }
+                            "onTransitionFinished" -> {
+                                val aborted = args[1] == true
+                                var settled = false
+                                cards.remove(token)?.let { finished ->
+                                    val geometry = runCatching { SystemUiRuntime.cardAnimationGeometry() }.getOrNull()
+                                    finished.forEach { card ->
+                                        runCatching {
+                                            TaskSurfaceCompat.finishCardAnimation(card.id, card, card.finish, card.surface,
+                                                geometry, card.opening && !aborted)
+                                        }.onFailure { WorkspaceLog.warn("workspace_recents_handoff", "Unable to settle task ${card.id}", it) }
+                                    }
+                                    settled = true
+                                }
+                                handoffs.remove(token)?.let { finished ->
+                                    val geometry = runCatching { SystemUiRuntime.cardAnimationGeometry() }.getOrNull()
+                                    finished.forEach { handoff ->
+                                        runCatching {
+                                            TaskSurfaceCompat.finishRecentsHandoff(handoff.finish, handoff.surface,
+                                                geometry, handoff.home && !aborted)
+                                            if (handoff.home && !aborted && geometry != null) {
+                                                // Fit the settled overview without a second
+                                                // entry animation when reconciliation
+                                                // presents HOME right after this finish.
+                                                TaskSurfaceCompat.preparePromotion(handoff.id, geometry)
+                                            }
+                                        }.onFailure { WorkspaceLog.warn("workspace_recents_handoff", "Unable to settle handoff ${handoff.id}", it) }
+                                    }
+                                    TaskSurfaceCompat.endRecentsHandoff()
+                                    settled = true
+                                }
+                                if (settled) SystemUiRuntime.onTasksChanged()
                             }
                         }
                     }.onFailure { WorkspaceLog.warn("workspace_recents_handoff", "Card transition callback failed", it) }
