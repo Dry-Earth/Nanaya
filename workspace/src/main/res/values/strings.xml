@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Nanaya</string>
-    <!-- Optional HTTPS JSON endpoint. Empty uses public GitHub Releases. -->
     <string name="tile_unavailable">Launcher verification hook is not ready</string>
     <string name="font_default">System default</string>
     <string name="font_sans">Sans serif</string>

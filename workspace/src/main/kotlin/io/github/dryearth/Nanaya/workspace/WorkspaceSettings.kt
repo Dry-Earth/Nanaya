@@ -46,6 +46,8 @@ class WorkspaceSettings(context: Context) {
 
     fun setTextBold(enabled: Boolean) = repository.setTopTextBold(enabled)
 
+    fun setTextMonet(enabled: Boolean) = repository.setTopTextMonet(enabled)
+
     fun setManualAppOrder(enabled: Boolean) = repository.setManualAppOrder(enabled)
 
     fun setTopApps(components: List<String>) = repository.setTopApps(components)

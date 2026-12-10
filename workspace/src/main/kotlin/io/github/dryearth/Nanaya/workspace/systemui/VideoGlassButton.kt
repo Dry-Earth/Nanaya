@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 
 /** Compositor-backed glass over live video, with no frame copies or video texture sampling. */
 internal class VideoGlassButton(context: Context, initialIcon: Icon) : View(context) {
-    enum class Icon { PLAY, PAUSE, PLAY_PAUSE, FIT, FILL, RETURN, CLOSE, MORE, FULLSCREEN }
+    enum class Icon { PLAY, PAUSE, PLAY_PAUSE, FIT, FILL, RETURN, CLOSE, FULLSCREEN }
 
     private val density = resources.displayMetrics.density
     private val glyph = Path()
@@ -118,11 +118,6 @@ internal class VideoGlassButton(context: Context, initialIcon: Icon) : View(cont
                 outline.lineTo(18f, 18f)
                 outline.moveTo(18f, 6f)
                 outline.lineTo(6f, 18f)
-            }
-            Icon.MORE -> {
-                for (x in floatArrayOf(5f, 12f, 19f)) {
-                    glyph.addCircle(x, 12f, 1.6f, Path.Direction.CW)
-                }
             }
             Icon.FULLSCREEN -> {
                 outline.moveTo(14f, 4f)

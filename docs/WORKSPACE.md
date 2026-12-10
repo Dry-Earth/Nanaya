@@ -10,7 +10,7 @@ Nanaya 现在同时是一个普通应用和一个 **LSPosed 模块**。工作台
   最近任务页、控制区与视频小窗。
 - 系统 hooks：`com.android.systemui`、`android`（system_server）、
   `com.android.launcher3` / `com.android.launcher`。
-- 手势：状态栏右上角下拉、四指捏合、槽位背景滑动、应用栏切换。
+- 手势：状态栏右上角下拉、双指捏合、槽位背景滑动、应用栏切换。
 - 任务与动画：最近任务选择、窗口交换动画、跨 display 迁移、固定方向 letterbox。
 - 安全：紧急禁用文件、FeatureGate、异常保护模式。
 

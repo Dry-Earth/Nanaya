@@ -43,7 +43,7 @@ internal fun WorkspaceBlacklistSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader("四指手势黑名单", "黑名单应用内不响应四指手势")
+        SectionHeader("双指手势黑名单", "黑名单应用内不响应双指手势")
         GlassPanel {
             TextField(value = blacklistQuery, hint = "搜索应用", onValueChange = { blacklistQuery = it })
             Spacer(Modifier.height(6.dp))

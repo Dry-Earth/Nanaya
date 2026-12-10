@@ -30,11 +30,11 @@ internal fun WorkspaceInteractionSection(
                 settings.setStatusBarGestureEnabled(it)
                 onChanged()
             }
-            ToggleRow("四指手势", "四指捏合进入/退出工作台", state.fourFingerGestureEnabled) {
+            ToggleRow("双指手势", "双指向内捏合进入工作台，向外张开支退一台", state.fourFingerGestureEnabled) {
                 settings.setFourFingerGestureEnabled(it)
                 onChanged()
             }
-            ToggleRow("游戏中屏蔽四指手势", "避免游戏误触", state.fourFingerGestureBlockGames) {
+            ToggleRow("游戏中屏蔽双指手势", "避免游戏误触", state.fourFingerGestureBlockGames) {
                 settings.setFourFingerGestureBlockGames(it)
                 onChanged()
             }

@@ -27,6 +27,7 @@ data class WorkspaceTopConfig(
     val textFontFamily: String = TopTextStyle.DEFAULT_FAMILY,
     val textSizeSp: Int = TopTextStyle.DEFAULT_SIZE_SP,
     val textBold: Boolean = false,
+    val textMonet: Boolean = true,
     val statusBarGestureEnabled: Boolean = true,
     val slotBackgroundSwipeEnabled: Boolean = true,
     val autoMinimizeMainOnTopAppSwitch: Boolean = false,
@@ -56,6 +57,7 @@ object WorkspaceConfigContract {
     const val EXTRA_TEXT_FONT = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_FONT"
     const val EXTRA_TEXT_SIZE = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_SIZE"
     const val EXTRA_TEXT_BOLD = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_BOLD"
+    const val EXTRA_TEXT_MONET = "io.github.dryearth.Nanaya.workspace.extra.TOP_TEXT_MONET"
     const val EXTRA_STATUS_BAR_GESTURE_ENABLED = "io.github.dryearth.Nanaya.workspace.extra.STATUS_BAR_GESTURE_ENABLED"
     const val EXTRA_FOUR_FINGER_GESTURE_ENABLED = "io.github.dryearth.Nanaya.workspace.extra.FOUR_FINGER_GESTURE_ENABLED"
     const val EXTRA_FOUR_FINGER_GESTURE_BLOCK_GAMES = "io.github.dryearth.Nanaya.workspace.extra.FOUR_FINGER_GESTURE_BLOCK_GAMES"
@@ -111,6 +113,7 @@ class WorkspaceConfigReceiver : BroadcastReceiver() {
                 putString(WorkspaceConfigContract.EXTRA_TEXT_FONT, settings.textFontFamily)
                 putInt(WorkspaceConfigContract.EXTRA_TEXT_SIZE, settings.textSizeSp)
                 putBoolean(WorkspaceConfigContract.EXTRA_TEXT_BOLD, settings.textBold)
+                putBoolean(WorkspaceConfigContract.EXTRA_TEXT_MONET, settings.textMonet)
                 putBoolean(WorkspaceConfigContract.EXTRA_STATUS_BAR_GESTURE_ENABLED, settings.statusBarGestureEnabled)
                 putBoolean(WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_ENABLED, settings.fourFingerGestureEnabled)
                 putBoolean(WorkspaceConfigContract.EXTRA_FOUR_FINGER_GESTURE_BLOCK_GAMES, settings.fourFingerGestureBlockGames)
@@ -252,6 +255,7 @@ object WorkspaceConfigClient {
             textSizeSp = (extras?.getInt(WorkspaceConfigContract.EXTRA_TEXT_SIZE, TopTextStyle.DEFAULT_SIZE_SP)
                 ?: TopTextStyle.DEFAULT_SIZE_SP).coerceIn(TopTextStyle.MIN_SIZE_SP, TopTextStyle.MAX_SIZE_SP),
             textBold = extras?.getBoolean(WorkspaceConfigContract.EXTRA_TEXT_BOLD, false) ?: false,
+            textMonet = extras?.getBoolean(WorkspaceConfigContract.EXTRA_TEXT_MONET, true) ?: true,
             statusBarGestureEnabled = extras?.getBoolean(
                 WorkspaceConfigContract.EXTRA_STATUS_BAR_GESTURE_ENABLED, true,
             ) ?: true,
