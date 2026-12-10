@@ -139,6 +139,7 @@ import io.github.dryearth.Nanaya.ui.screens.PerformanceScreen
 import io.github.dryearth.Nanaya.ui.screens.SecurityScreen
 import io.github.dryearth.Nanaya.ui.screens.SettingsScreen
 import io.github.dryearth.Nanaya.ui.screens.StorageScreen
+import io.github.dryearth.Nanaya.ui.screens.WorkspaceScreen
 import io.github.dryearth.Nanaya.ui.theme.Glass
 import kotlin.math.roundToInt
 
@@ -160,6 +161,8 @@ fun ButlerApp(
     vm: ButlerViewModel,
     startWithChat: Boolean = false,
     onStartChatConsumed: () -> Unit = {},
+    startWithWorkspace: Boolean = false,
+    onStartWorkspaceConsumed: () -> Unit = {},
 ) {
     val caps by vm.caps.collectAsStateWithLifecycle()
     val perf by vm.perf.collectAsStateWithLifecycle()
@@ -219,6 +222,15 @@ fun ButlerApp(
         if (startWithChat) {
             chat = true
             onStartChatConsumed()
+        }
+    }
+
+    LaunchedEffect(startWithWorkspace) {
+        if (startWithWorkspace) {
+            settings = false
+            sub = "workspace"
+            backTarget = "settings"
+            onStartWorkspaceConsumed()
         }
     }
 
@@ -325,7 +337,9 @@ fun ButlerApp(
             }
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
-                if (sub == "remoteadb") {
+                if (sub == "workspace") {
+                    WorkspaceScreen(onBack = { closeSub() })
+                } else if (sub == "remoteadb") {
                     RemoteAdbScreen(onBack = { closeSub() })
                 } else if (sub == "usbotg") {
                     UsbAdbScreen(onBack = { closeSub() })
@@ -478,6 +492,7 @@ fun ButlerApp(
                 onOpenAutomation = { settings = false; sub = "automation"; backTarget = "settings" },
                 onOpenLineage = { settings = false; chat = false; sub = "lineage"; backTarget = "settings" },
                 onOpenNotifications = { settings = false; chat = false; sub = "notifications"; backTarget = "settings" },
+                onOpenWorkspace = { settings = false; sub = "workspace"; backTarget = "settings" },
             )
         }
     }

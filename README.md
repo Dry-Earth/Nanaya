@@ -19,6 +19,7 @@ Nanaya 优先使用系统服务、公开 API 和系统自带命令完成设备�
 | **自动化** | 时间、低电量、充满、开始充电、锁屏、Wi-Fi 连接 / 断开等触发器；语音、通知、限充、限制应用、待机分组、亮度、响铃等动作 |
 | **LineageOS** | `lineagehealth` 充电控制、`lineagehardware` 硬件特性、`livedisplay` / `trust` / `profile` 服务探测；可作为系统数字助理 |
 | **无线 ADB** | 机内完成无线调试配对与连接，不依赖电脑；连接后作为 Shell 后端执行 `pm`、`appops`、`cmd`、`dumpsys` 等命令 |
+| **工作台** | 内置 Linbox / NeXtep 引擎：虚拟显示槽位、多窗口交换、顶栏/侧栏、最近任务、四指手势与监控区；需要 Root + LSPosed + Android 15 |
 | **外观** | 星夜动态星空、极简背景、自定义模糊背景、液态玻璃面板与弹窗、悬浮胶囊底栏、顶部内容折射过渡、AI 状态呼吸灯带、自定义图标别名 |
 
 ## AI 管家
@@ -78,6 +79,22 @@ Nanaya 优先使用系统服务、公开 API 和系统自带命令完成设备�
 - 无线 ADB 的 Shell 身份是 `shell` 用户，不是 root。`pm`、`appops`、`cmd`、`dumpsys` 等可用；`iptables`、内核 sysfs 等仍需 Root。
 - 不同 ROM 的无线调试实现可能不同，失败时会显示具体原因。
 
+## 工作台（LSPosed）
+
+Nanaya 同时是一个 LSPosed 模块。工作台核心在独立模块 `workspace/`，设置入口在
+**设置 → 工作台**。
+
+启用步骤：
+
+1. 在 LSPosed 中启用 Nanaya。
+2. 作用域勾选 **系统界面 `com.android.systemui`**、**系统框架 `android`**、
+   **桌面 `com.android.launcher3` / `com.android.launcher`**。
+3. 重启系统界面或重启手机。
+4. 回到 Nanaya → 设置 → 工作台 → 进入工作台；也可以把快捷开关加入通知栏。
+
+工作台仅支持 Android 15（API 35）及以上；旧系统会正常安装，但不会启用 hooks。
+实现细节见 [`docs/WORKSPACE.md`](docs/WORKSPACE.md)。
+
 ## 权限分级
 
 | 级别 | 用途 |
@@ -97,6 +114,7 @@ Nanaya 优先使用系统服务、公开 API 和系统自带命令完成设备�
 ```
 
 项目当前使用 Kotlin 2.4、AGP 9.4、Compose BOM 2026.08、Miuix 0.9，`minSdk 33`、`compileSdk 37`。
+Windows 下如果仓库路径包含中文，AIDL 编译会失败；请把仓库放到纯 ASCII 路径再构建。
 
 发布签名通过环境变量注入：
 
@@ -132,6 +150,14 @@ app/src/main/java/io/github/dryearth/Nanaya/
 ├── MainActivity.kt         旧助理入口兼容层
 ├── AppActivity.kt          完整主界面
 └── ButlerViewModel.kt
+
+workspace/src/main/kotlin/io/github/dryearth/Nanaya/workspace/
+├── xposed/       LSPosed 入口
+├── systemui/     SystemUI hooks 与工作台界面
+├── systemserver/ 系统框架 hooks 与窗口控制
+├── display/      虚拟显示与槽位
+├── launcher/     桌面 hooks
+└── config/       工作台设置与 Provider
 ```
 
 ## 已知边界

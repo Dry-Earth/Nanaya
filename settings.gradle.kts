@@ -17,5 +17,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Nanaya"
 include(":app")
+include(":workspace")
 include(":termux-terminal:terminal-emulator")
 include(":termux-terminal:terminal-view")

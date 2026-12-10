@@ -20,14 +20,17 @@ import io.github.dryearth.Nanaya.ui.ButlerApp
 import io.github.dryearth.Nanaya.ui.components.LiquidGlassHost
 import io.github.dryearth.Nanaya.ui.theme.Glass
 import io.github.dryearth.Nanaya.ui.theme.SolidButlerTheme
+import io.github.dryearth.Nanaya.workspace.WorkspaceEntryContract
 
 class AppActivity : ComponentActivity() {
     private var assistRequest by mutableStateOf(false)
+    private var workspaceRequest by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val openChat = intent?.getBooleanExtra("open_chat", false) == true
         assistRequest = openChat
+        workspaceRequest = intent?.getBooleanExtra(WorkspaceEntryContract.EXTRA_OPEN_WORKSPACE, false) == true
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
@@ -41,6 +44,8 @@ class AppActivity : ComponentActivity() {
                             vm = vm,
                             startWithChat = assistRequest,
                             onStartChatConsumed = { assistRequest = false },
+                            startWithWorkspace = workspaceRequest,
+                            onStartWorkspaceConsumed = { workspaceRequest = false },
                         )
                     }
                 }
@@ -52,6 +57,8 @@ class AppActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("open_chat", false)) assistRequest = true
+        if (intent.getBooleanExtra(WorkspaceEntryContract.EXTRA_OPEN_WORKSPACE, false)) {
+            workspaceRequest = true
+        }
     }
-
 }
