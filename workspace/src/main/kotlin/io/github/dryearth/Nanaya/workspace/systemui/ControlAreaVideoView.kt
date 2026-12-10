@@ -144,9 +144,6 @@ internal class ControlAreaVideoView(
         addView(releaseButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
-    private val controlsButton = VideoGlassButton(context, VideoGlassButton.Icon.MORE).apply {
-        setOnClickListener { setControlsVisible(true) }
-    }
     private val progressControls = ControlAreaVideoProgressView(context,
         onSeek = { target, position ->
             if (canShowControls() && target.session == session && target.sourceId == state.sourceId &&
@@ -213,10 +210,6 @@ internal class ControlAreaVideoView(
             topMargin = dp(4)
             marginEnd = dp(8)
         })
-        addView(controlsButton, LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(4)
-            marginEnd = dp(8)
-        })
         addView(progressControls, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
         renderState()
     }
@@ -234,7 +227,7 @@ internal class ControlAreaVideoView(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         val viewport = videoViewport() ?: return
-        for (row in listOf(videoControls, controlsButton)) {
+        for (row in listOf(videoControls)) {
             if (row.visibility != VISIBLE) continue
             val cx = viewport.width - dp(8) - row.measuredWidth / 2f
             val rowTop = dp(4).toFloat()
@@ -461,7 +454,7 @@ internal class ControlAreaVideoView(
                 (surfaceView.width + dp(60)) / 2, surfaceView.height)).clip
         nativeRegion.op(Rect(bounds.left + strip.left, bounds.top + strip.top,
             bounds.left + strip.right, bounds.top + strip.bottom), Region.Op.DIFFERENCE)
-        for (control in listOf(videoControls, controlsButton, progressControls, nativeFullscreenButton)) {
+        for (control in listOf(videoControls, progressControls, nativeFullscreenButton)) {
             val controlBounds = Rect()
             if (control.visibility == VISIBLE && control.getGlobalVisibleRect(controlBounds)) {
                 nativeRegion.op(controlBounds, Region.Op.DIFFERENCE)
@@ -777,9 +770,6 @@ internal class ControlAreaVideoView(
             (state.canSeek || state.sourceIsPip)
         progressControls.visibility = if (showProgress) VISIBLE else GONE
         progressControls.setControlsActive(showProgress)
-        controlsButton.visibility = if (canShow && !controlsVisible) VISIBLE else GONE
-        controlsButton.contentDescription = AppLanguage.string(context, R.string.control_video_show_controls)
-        controlsButton.tooltipText = controlsButton.contentDescription
         // Recompute the window's touch hole after source geometry or control visibility changes.
         requestLayout()
         isClickable = canShow

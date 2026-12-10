@@ -204,7 +204,7 @@ fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("多窗口工作台", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
                     Text(
-                        "虚拟屏槽位、顶栏/侧栏、最近任务、四指手势与窗口交换动画",
+                        "虚拟屏槽位、顶栏/侧栏、最近任务、双指捏合手势与窗口交换动画",
                         style = MaterialTheme.typography.bodySmall,
                         color = Glass.Muted,
                     )

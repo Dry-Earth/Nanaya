@@ -117,6 +117,10 @@ internal fun WorkspaceTopBarSection(
                 settings.setTextBold(it)
                 onChanged()
             }
+            ToggleRow("莫奈取色", "顶栏文字跟随壁纸动态配色", state.textMonet) {
+                settings.setTextMonet(it)
+                onChanged()
+            }
             var size by remember(state.textSizeSp) { mutableFloatStateOf(state.textSizeSp.toFloat()) }
             Text("字号 ${size.toInt()}sp", style = MaterialTheme.typography.bodySmall, color = Glass.Muted)
             Slider(

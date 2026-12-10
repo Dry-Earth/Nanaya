@@ -17,6 +17,7 @@ class SettingsRepository(private val context: Context) {
         val textFontFamily: String,
         val textSizeSp: Int,
         val textBold: Boolean,
+        val textMonet: Boolean = true,
         val statusBarGestureEnabled: Boolean,
         val slotBackgroundSwipeEnabled: Boolean,
         val autoMinimizeMainOnTopAppSwitch: Boolean,
@@ -49,6 +50,7 @@ class SettingsRepository(private val context: Context) {
         textSizeSp = preferences.getInt("top_text_size", TopTextStyle.DEFAULT_SIZE_SP)
             .coerceIn(TopTextStyle.MIN_SIZE_SP, TopTextStyle.MAX_SIZE_SP),
         textBold = preferences.getBoolean("top_text_bold", false),
+        textMonet = preferences.getBoolean("top_text_monet", true),
         statusBarGestureEnabled = preferences.getBoolean("status_bar_gesture_enabled", true),
         slotBackgroundSwipeEnabled = preferences.getBoolean("slot_background_swipe_enabled", true),
         autoMinimizeMainOnTopAppSwitch = preferences.getBoolean("auto_minimize_main_on_top_app_switch", false),
@@ -181,6 +183,11 @@ class SettingsRepository(private val context: Context) {
 
     fun setTopTextBold(enabled: Boolean) {
         preferences.edit().putBoolean("top_text_bold", enabled).apply()
+        notifyTopContentChanged()
+    }
+
+    fun setTopTextMonet(enabled: Boolean) {
+        preferences.edit().putBoolean("top_text_monet", enabled).apply()
         notifyTopContentChanged()
     }
 

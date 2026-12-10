@@ -232,6 +232,7 @@ class TopAppStripView(
         titleView.typeface = if (custom) io.github.dryearth.Nanaya.workspace.config.TopTextStyle.typeface(
             topConfig.textFontFamily, topConfig.textBold,
         ) else android.graphics.Typeface.DEFAULT
+        titleView.setTextColor(if (topConfig.textMonet) monetTextTint() else Color.WHITE)
         titleIcon.visibility = if (mode == TopContentMode.ICON) View.VISIBLE else View.GONE
         titleView.visibility = if (mode == TopContentMode.ICON || mode == TopContentMode.EMPTY) View.GONE else View.VISIBLE
         val displayTitle = when (mode) {
@@ -480,12 +481,29 @@ class TopAppStripView(
         setPadding(dp(16), 0, dp(16), 0)
     }
 
+    /** Wallpaper-derived Monet tint, brightened until readable on the frosted strip. */
+    private fun monetTextTint(): Int {
+        val base = runCatching { context.getColor(android.R.color.system_accent1_200) }.getOrDefault(Color.WHITE)
+        val r = Color.red(base)
+        val g = Color.green(base)
+        val b = Color.blue(base)
+        val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+        if (luma >= MIN_TEXT_LUMA) return base
+        val t = (MIN_TEXT_LUMA - luma) / MIN_TEXT_LUMA
+        return Color.rgb(
+            (r + (255 - r) * t).toInt(),
+            (g + (255 - g) * t).toInt(),
+            (b + (255 - b) * t).toInt(),
+        )
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
         const val APP_TILE_WIDTH_DP = WorkspaceControlMetrics.APP_ICON_SIZE_DP + 8
         const val APP_TILE_HEIGHT_DP = 44
         const val REFRESH_INTERVAL_MS = 15_000L
+        const val MIN_TEXT_LUMA = 0.62f
     }
 }
 
