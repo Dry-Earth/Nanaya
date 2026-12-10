@@ -51,6 +51,12 @@ class MainTaskPresentationCoordinator(context: Context) {
         animateFromFullscreen: Boolean = false,
     ): Result<Unit> {
         if (task.component.packageName == homePackage) {
+            if (TaskSurfaceCompat.isRecentsHandoffActive()) {
+                // A root-scaled recents transition owns the home surface. Presenting
+                // it now would double-scale the overview; the handoff finish fits it.
+                WorkspaceLog.info("main_task_presenter", "Deferring HOME presentation during recents handoff")
+                return Result.success(Unit)
+            }
             // HOME is presented through the same leash path as ordinary apps so its
             // taps map through WorkspaceMainTaskInputHook; keep the preview callback.
             WorkspaceLog.info("main_task_presenter", "Foreground task is HOME; presenting via leash")

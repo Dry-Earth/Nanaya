@@ -62,6 +62,24 @@ object TaskSurfaceCompat {
     @Volatile
     internal var exchangeInProgress: Boolean = false
 
+    // Deadline-based gate: while a root-scaled recents transition plays, the home
+    // surface belongs to that animation. Periodic reconciliation must not present
+    // HOME on top of it (double scaling). The finish callback clears the gate; the
+    // timeout is a fail-safe against a lost transition callback.
+    @Volatile
+    private var recentsHandoffUntil = 0L
+
+    internal fun beginRecentsHandoff() {
+        recentsHandoffUntil = SystemClock.uptimeMillis() + RECENTS_HANDOFF_TIMEOUT_MS
+    }
+
+    internal fun endRecentsHandoff() {
+        recentsHandoffUntil = 0L
+    }
+
+    internal fun isRecentsHandoffActive(): Boolean =
+        SystemClock.uptimeMillis() < recentsHandoffUntil
+
     @Volatile
     private var hostClassLoader: ClassLoader? = null
     @Volatile
@@ -92,6 +110,51 @@ object TaskSurfaceCompat {
     internal fun holdCardFrame(start: Any, task: Any, geometry: WorkspaceGeometry) {
         if (!isValid(task)) return
         writeFrame(start, task, workspaceFrame(geometry))
+    }
+
+    /**
+     * Scale a transition's display-0 animation root so an entire native recents or
+     * launch animation plays inside the workspace content area. Shell and the
+     * launcher keep animating the child leashes in fullscreen root-local
+     * coordinates; the root matrix contains everything without per-frame fights.
+     */
+    @Synchronized
+    internal fun scaleRecentsRoot(start: Any, root: Any, geometry: WorkspaceGeometry) {
+        if (isValid(root)) writeFrame(start, root, workspaceFrame(geometry))
+    }
+
+    /**
+     * Hand an owned task to a root-scaled recents transition: stop the per-commit
+     * presentation writes, clear the leash to identity inside the start transaction
+     * (the scaled root already provides the workspace placement) and drop ownership
+     * so Shell or the launcher may animate the surface freely.
+     */
+    @Synchronized
+    internal fun releaseForRootScaledRecents(taskId: Int, start: Any, task: Any) {
+        preparedPresentations.remove(taskId)
+        val presentation = activePresentations.remove(taskId) ?: return
+        presentationAnimators.remove(taskId)?.let { animator ->
+            // This runs on Shell's transition executor; cancel the animator on its
+            // own looper. Its update and end callbacks already reject removed owners.
+            if (Looper.myLooper() == Looper.getMainLooper()) animator.cancel()
+            else animationHandler.post { animator.cancel() }
+        }
+        if (isValid(task)) writeFrame(start, task, SurfaceFrame(1f, 1f, 0f, 0f))
+    }
+
+    /**
+     * Settle a root-scaled recents handoff in the finish transaction. HOME keeps
+     * the fitted content-area frame because the animation root is torn down at
+     * finish and the overview must stay inside the main window; a backgrounded app
+     * card returns to identity so the launcher's TaskView owns its transform.
+     */
+    @Synchronized
+    internal fun finishRecentsHandoff(finish: Any, task: Any, geometry: WorkspaceGeometry?, fitHome: Boolean) {
+        if (!isValid(task)) return
+        val frame = if (fitHome && geometry != null) {
+            workspaceFrame(geometry)
+        } else SurfaceFrame(1f, 1f, 0f, 0f)
+        writeFrame(finish, task, frame)
     }
 
     @Synchronized
@@ -960,4 +1023,5 @@ object TaskSurfaceCompat {
     private const val REPOSITION_DURATION_MS = 260L
     private const val PRESENT_ENTER_SCALE = 0.96f
     private const val PRESENT_ENTER_OFFSET_PX = 10f
+    private const val RECENTS_HANDOFF_TIMEOUT_MS = 5_000L
 }
