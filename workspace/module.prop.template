@@ -1,0 +1,10 @@
+id=nanaya_workspace
+name=Nanaya Workspace
+version=@VERSION_NAME@
+versionCode=@VERSION_CODE@
+author=Dry-Earth
+description=Nanaya 工作台：LineageOS 多窗口引擎
+minApiVersion=101
+targetApiVersion=102
+staticScope=false
+exceptionMode=protective

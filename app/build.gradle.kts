@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -83,6 +84,25 @@ android {
     }
 }
 
+val workspaceModulePropDir = layout.buildDirectory.dir("generated/workspaceModuleProp")
+val generateWorkspaceModuleProp = tasks.register("generateWorkspaceModuleProp") {
+    val versionName = android.defaultConfig.versionName ?: "0.0.0"
+    val versionCode = android.defaultConfig.versionCode ?: 0
+    val template = rootProject.file("workspace/module.prop.template")
+    inputs.file(template)
+    outputs.dir(workspaceModulePropDir)
+    doLast {
+        val text = template.readText(Charsets.UTF_8)
+            .replace("@VERSION_NAME@", versionName)
+            .replace("@VERSION_CODE@", versionCode.toString())
+        val output = workspaceModulePropDir.get().dir("META-INF/xposed").asFile
+        output.mkdirs()
+        File(output, "module.prop").writeText(text, Charsets.UTF_8)
+    }
+}
+android.sourceSets.getByName("main").resources.srcDir(workspaceModulePropDir.get().asFile)
+tasks.named("preBuild").configure { dependsOn(generateWorkspaceModuleProp) }
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -114,5 +134,6 @@ dependencies {
     implementation("com.github.MuntashirAkon:sun-security-android:1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
+    implementation(project(":workspace"))
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
