@@ -38,9 +38,15 @@ internal class WorkspaceInternalDragController(
     sealed interface Target {
         data class Slot(val index: Int) : Target
         data object Main : Target
+        data object Secondary : Target
         data object Background : Target
     }
-    private data class Session(val source: View, val payload: Payload, val preview: Preview)
+    private data class Session(
+        val source: View,
+        val payload: Payload,
+        val preview: Preview,
+        val sourceBounds: Rect,
+    )
     private val manager = context.getSystemService(WindowManager::class.java)
     private var session: Session? = null
     private var hovered: Target? = null
@@ -72,7 +78,7 @@ internal class WorkspaceInternalDragController(
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
             manager.addView(view, params)
-            session = Session(source, payload, view)
+            session = Session(source, payload, view, Rect(bounds))
             source.parent?.requestDisallowInterceptTouchEvent(true)
             source.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             handler.postDelayed(timeout, 30_000L)
@@ -143,11 +149,18 @@ internal class WorkspaceInternalDragController(
             if (slot.getScreenVisibleRect(bounds) && bounds.contains(point.x.toInt(), point.y.toInt()) &&
                 (payload is Payload.Slot || slot.acceptsAppDrop())) return Target.Slot(index)
         }
-        if (payload !is Payload.Slot && payload !is Payload.RecentTask) return null
         val screen = geometry()
-        if (point.x >= screen.controlLeft && point.x < screen.controlLeft + screen.controlWidth &&
-            point.y >= screen.controlTop && point.y < screen.controlTop + screen.controlHeight &&
-            payload is Payload.Slot) return Target.Background
+        val x = point.x.toInt()
+        val y = point.y.toInt()
+        if (x >= screen.controlLeft && x < screen.controlLeft + screen.controlWidth &&
+            y >= screen.controlTop && y < screen.controlTop + screen.controlHeight) {
+            if (payload is Payload.Slot) return Target.Background
+            // Apps and recent tasks land in the secondary window. The strip also
+            // hosts their drag sources, so releasing over the dragged view itself
+            // stays a no-op.
+            val sourceBounds = session?.sourceBounds
+            return if (sourceBounds?.contains(x, y) == true) null else Target.Secondary
+        }
         if (point.x >= screen.contentLeft && point.x < screen.contentRight &&
             point.y >= screen.contentTop && point.y < screen.contentBottom) return Target.Main
         return null

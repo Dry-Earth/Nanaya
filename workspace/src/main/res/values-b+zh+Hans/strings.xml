@@ -20,6 +20,8 @@
     <string name="recent_launcher_unsupported">此桌面暂不支持读取后台卡片</string>
     <string name="recent_query_failed">后台卡片查询失败</string>
     <string name="window_drop_background">松手移到后台</string>
+    <string name="window_drop_secondary">松手放入副窗口</string>
+    <string name="window_swap_secondary">交换主窗口和副窗口</string>
     <string name="apps_none_available">没有可启动的 App</string>
     <string name="control_video_title">视频</string>
     <string name="control_video_capture">在此显示视频</string>

@@ -33,6 +33,7 @@ import io.github.dryearth.Nanaya.workspace.task.MainTaskPresentationCoordinator
 import io.github.dryearth.Nanaya.workspace.task.TaskRepository
 import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
 import io.github.dryearth.Nanaya.workspace.workspace.SidebarSide
+import io.github.dryearth.Nanaya.workspace.workspace.SelectedRecentTask
 import io.github.dryearth.Nanaya.workspace.workspace.SystemServerWorkspaceBridge
 import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceGeometry
 import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceTransitionSpec
@@ -104,6 +105,7 @@ class WorkspaceWindowController(
         slotCoordinator?.setSuspended(true)
         secondarySlot?.setSuspended(true)
         controlAreaPager?.setWorkspaceState(workspaceVisible, locked = true)
+        controlAreaPager?.setSecondarySwapVisible(false)
         // Keep TextureViews attached: GONE/removeView would destroy their virtual displays.
         records.forEach { record ->
             record.view.animate().cancel()
@@ -165,6 +167,7 @@ class WorkspaceWindowController(
             runCatching { secondarySlot?.setSuspended(false) }.onFailure {
                 WorkspaceLog.warn("workspace_unlock", "Secondary window resume pending", it)
             }
+            refreshSecondarySwapButton()
         }
         pendingResumeContent = resumeContent
         val host = records.firstOrNull { it.title == "NanayaWorkspaceTopBar" }?.view
@@ -274,7 +277,10 @@ class WorkspaceWindowController(
 
     fun onTasksChanged() {
         slotCoordinator?.onTasksChanged()
-        if (workspaceVisible && !suspended) controlAreaPager?.onTasksChanged()
+        if (workspaceVisible && !suspended) {
+            controlAreaPager?.onTasksChanged()
+            refreshSecondarySwapButton()
+        }
     }
 
     fun openFromLauncher(intent: Intent): Result<Unit> {
@@ -445,6 +451,7 @@ class WorkspaceWindowController(
                         visibleSlotTaskIds() + listOfNotNull(taskRepository.foregroundTask()?.taskId)
                     },
                     onFloatingPipBoundsChanged = ::setFloatingPipBounds,
+                    onSecondarySwap = ::swapMainWithSecondary,
                 ).also { controlAreaPager = it }
             },
             width = geometry.screenWidth,
@@ -708,7 +715,10 @@ class WorkspaceWindowController(
         slotWindows.forEachIndexed { index, slot ->
             slot.view.setDropHighlighted(target == WorkspaceInternalDragController.Target.Slot(index))
         }
-        controlAreaPager?.setDismissTargetHighlighted(target == WorkspaceInternalDragController.Target.Background)
+        controlAreaPager?.setDropTargetHighlighted(
+            background = target == WorkspaceInternalDragController.Target.Background,
+            secondary = target == WorkspaceInternalDragController.Target.Secondary,
+        )
         contentHighlightView?.background =
             if (target == WorkspaceInternalDragController.Target.Main) {
                 android.graphics.drawable.GradientDrawable().apply {
@@ -734,7 +744,13 @@ class WorkspaceWindowController(
                 is WorkspaceInternalDragController.Payload.Slot -> coordinator.dropSlotIntoMain(payload.drag)
                 is WorkspaceInternalDragController.Payload.RecentTask -> coordinator.openRecentInMain(payload.task,
                     autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch()).isSuccess
-                is WorkspaceInternalDragController.Payload.App -> false
+                is WorkspaceInternalDragController.Payload.App -> coordinator.openInMain(payload.intent,
+                    autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch()).isSuccess
+            }
+            WorkspaceInternalDragController.Target.Secondary -> when (payload) {
+                is WorkspaceInternalDragController.Payload.App -> dropAppInSecondaryWindow(payload.intent)
+                is WorkspaceInternalDragController.Payload.RecentTask -> dropRecentTaskInSecondaryWindow(payload.task)
+                is WorkspaceInternalDragController.Payload.Slot -> false
             }
             WorkspaceInternalDragController.Target.Background ->
                 payload is WorkspaceInternalDragController.Payload.Slot && coordinator.dismissDraggedSlot(payload.drag)
@@ -1052,23 +1068,81 @@ class WorkspaceWindowController(
         }
     }
 
+    /** Return the secondary display's tasks to the phone's default display. */
+    private fun parkSecondaryTasks(displayId: Int, exceptTaskId: Int? = null): List<TaskRepository.TaskSnapshot> {
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        val windowingMode = ActivityTaskManagerCompat.resolveWindowingMode("WINDOWING_MODE_FULLSCREEN")
+            ?: WINDOWING_MODE_FULLSCREEN_FALLBACK
+        val tasks = taskRepository.runningTasks()
+            .filter { it.displayId == displayId && it.token != null && it.taskId != exceptTaskId }
+        tasks.forEach { task ->
+            WindowContainerTransactionCompat.parkInDefaultDisplay(
+                checkNotNull(task.token), Rect(), densityDpi, windowingMode,
+            ).getOrThrow()
+            WorkspaceLog.info("secondary_window", "Parked task=${task.taskId}")
+        }
+        return tasks
+    }
+
+    /** Drop target for app tiles: the new app replaces the secondary window's content. */
+    private fun dropAppInSecondaryWindow(intent: Intent): Boolean {
+        val slot = secondarySlot ?: return false
+        if (!workspaceVisible || suspended) return false
+        runCatching { slot.displayId()?.let(::parkSecondaryTasks) }.onFailure {
+            WorkspaceLog.warn("secondary_window", "Could not park the previous secondary task", it)
+        }
+        controlAreaPager?.showSecondaryPage()
+        val launched = slot.launch(intent).isSuccess
+        refreshSecondarySwapButton()
+        return launched
+    }
+
+    /** Drop target for recent-task cards: move or restore the task onto the secondary display. */
+    private fun dropRecentTaskInSecondaryWindow(selected: SelectedRecentTask): Boolean {
+        val slot = secondarySlot ?: return false
+        val displayId = slot.displayId() ?: return false
+        if (!workspaceVisible || suspended) return false
+        return runCatching {
+            parkSecondaryTasks(displayId, exceptTaskId = selected.taskId)
+            val live = taskRepository.findTask(selected.taskId)
+            if (live == null) taskRepository.restoreRecentTask(selected.taskId, displayId).getOrThrow()
+            else if (live.displayId != displayId) {
+                ActivityTaskManagerCompat.setTaskResizeable(selected.taskId, TASK_RESIZE_MODE_RESIZEABLE).getOrThrow()
+                ActivityTaskManagerCompat.moveTaskToDisplay(selected.taskId, displayId).getOrThrow()
+            }
+            // Release a main-window leash transform if the task was presented.
+            mainTaskPresenter.restoreForMove(selected.taskId)
+            controlAreaPager?.showSecondaryPage()
+            WorkspaceLog.info("secondary_window", "Dropped recent task=${selected.taskId} display=$displayId")
+        }.onFailure {
+            WorkspaceLog.warn("secondary_window", "Could not drop task=${selected.taskId} into the secondary window", it)
+        }.isSuccess.also { refreshSecondarySwapButton() }
+    }
+
+    private fun swapMainWithSecondary() {
+        val displayId = secondarySlot?.displayId() ?: return
+        if (slotCoordinator?.swapMainAndSecondary(displayId) != true) {
+            WorkspaceLog.info("secondary_window", "Swap with the main window is unavailable")
+        }
+        refreshSecondarySwapButton()
+    }
+
+    private fun refreshSecondarySwapButton() {
+        val displayId = secondarySlot?.displayId()
+        controlAreaPager?.setSecondarySwapVisible(
+            workspaceVisible && !suspended && displayId != null &&
+                slotCoordinator?.canSwapWithSecondary(displayId) == true,
+        )
+    }
+
     /** Park the secondary display's tasks onto the default display before releasing it. */
     private fun parkAndDeactivateSecondaryWindow() {
         val slot = secondarySlot ?: return
+        controlAreaPager?.setSecondarySwapVisible(false)
         val displayId = slot.displayId()
         if (displayId != null) {
             runCatching {
-                val densityDpi = context.resources.displayMetrics.densityDpi
-                val windowingMode = ActivityTaskManagerCompat.resolveWindowingMode("WINDOWING_MODE_FULLSCREEN")
-                    ?: WINDOWING_MODE_FULLSCREEN_FALLBACK
-                val tasks = taskRepository.runningTasks()
-                    .filter { it.displayId == displayId && it.token != null }
-                tasks.forEach { task ->
-                    WindowContainerTransactionCompat.parkInDefaultDisplay(
-                        checkNotNull(task.token), Rect(), densityDpi, windowingMode,
-                    ).getOrThrow()
-                    WorkspaceLog.info("secondary_window", "Parked task=${task.taskId}")
-                }
+                val tasks = parkSecondaryTasks(displayId)
                 // The top task owns the restore reservation for the next entry.
                 val top = tasks.firstOrNull()
                 secondaryExitTask = top?.userId?.let { userId ->
@@ -1146,6 +1220,7 @@ class WorkspaceWindowController(
         const val GLASS_SCRIM_MIN_ALPHA = 18
         const val GLASS_SCRIM_ALPHA_RANGE = 74
         const val WINDOWING_MODE_FULLSCREEN_FALLBACK = 1
+        const val TASK_RESIZE_MODE_RESIZEABLE = 2
         val LANDSCAPE_ORIENTATIONS = setOf(
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
