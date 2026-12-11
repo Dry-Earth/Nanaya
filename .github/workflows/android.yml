@@ -73,9 +73,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Solid Butler build ${{ github.run_number }}
+          name: Nanaya build ${{ github.run_number }}
           body: |
-            汐 · LineageOS 24 设备管家
+            Nanaya · LineageOS 24 设备管家
             commit: ${{ github.sha }}
           files: app/build/outputs/apk/release/app-release.apk
-          prerelease: true
+          make_latest: true
