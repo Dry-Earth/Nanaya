@@ -1,6 +1,7 @@
 package io.github.dryearth.Nanaya.workspace.systemui
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Handler
@@ -210,13 +211,37 @@ internal class WorkspaceViewport(
     }
 
     /** Bottom of the visible punch-hole circle, or the full status inset when the
-      * cutout bounds are unavailable or implausible. */
+      * cutout spec is unavailable or implausible. Window-side bounding rects are
+      * padded to the whole status inset, so only the raw spec reveals the circle. */
     private fun punchHoleBottom(cutout: DisplayCutout?, statusTop: Int): Int {
-        if (cutout == null || statusTop < 2) return statusTop
-        val rects = runCatching { cutout.boundingRects }.getOrNull().orEmpty()
-        val bottom = rects.maxOfOrNull { it.bottom } ?: statusTop
-        WorkspaceLog.info("workspace_viewport", "Punch-hole bottom=$bottom statusTop=$statusTop rects=$rects")
+        if (statusTop < 2) return statusTop
+        val spec = cutoutSpec(cutout)
+        // "M cx,cy M x,y A rx,ry ...": the hole arc starts at its vertical centre.
+        val arc = spec?.let { Regex("M\\s*-?[\\d.]+[, ](-?[\\d.]+)\\s*A\\s*[\\d.]+[, ]([\\d.]+)").find(it) }
+        val bottom = arc?.let { (it.groupValues[1].toFloat() + it.groupValues[2].toFloat()).roundToInt() }
+            ?: runCatching { cutout?.boundingRects }.getOrNull().orEmpty().maxOfOrNull { it.bottom }
+            ?: statusTop
+        WorkspaceLog.info("workspace_viewport", "Punch-hole bottom=$bottom statusTop=$statusTop spec=$spec")
         return if (bottom in statusTop / 2..statusTop) bottom else statusTop
+    }
+
+    /** Raw cutout spec: the system resource first (public API, always intact),
+      * then the hidden parser-info field of the parcelled DisplayCutout. */
+    private fun cutoutSpec(cutout: DisplayCutout?): String? {
+        val system = Resources.getSystem()
+        val resource = runCatching {
+            val id = system.getIdentifier("config_mainBuiltInDisplayCutout", "string", "android")
+            if (id == 0) null else system.getString(id)
+        }.getOrNull()
+        if (resource != null && resource.contains("A ")) return resource
+        return cutout?.let { c ->
+            runCatching {
+                val info = DisplayCutout::class.java.getDeclaredField("mCutoutPathParserInfo")
+                    .apply { isAccessible = true }.get(c)
+                info.javaClass.getDeclaredField("cutoutSpec").apply { isAccessible = true }
+                    .get(info) as? String
+            }.getOrNull()
+        }?.takeIf { it.contains("A ") }
     }
 
     private fun updateSnapshot(snapshot: Snapshot, key: String?, saved: WorkspaceLayoutProfile? = null) {
@@ -242,9 +267,9 @@ internal class WorkspaceViewport(
 
     private companion object {
         const val MODE_KEY = "navigation_buttons_enabled"
-        // v4: the top reservation hugs the visible punch-hole, not the full inset.
-        const val BUTTONS_PREFIX = "buttons_v4:"
-        const val FULL_PREFIX = "full_v4:"
+        // v5: the top reservation hugs the visible punch-hole, not the full inset.
+        const val BUTTONS_PREFIX = "buttons_v5:"
+        const val FULL_PREFIX = "full_v5:"
         const val MAX_PROFILES = 16
     }
 }
