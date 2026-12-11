@@ -204,7 +204,7 @@ internal class RecentTasksView(
         // Metadata can arrive before the first card layout. Load after children have real bounds.
         row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> loadVisiblePreviews() }
         val content = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            topMargin = dp(WorkspaceControlMetrics.STATUS_HEIGHT_DP + 6)
+            topMargin = dp(6)
             bottomMargin = dp(WorkspaceControlMetrics.APP_ICON_BOTTOM_INSET_DP)
         }
         addView(scroll, content)

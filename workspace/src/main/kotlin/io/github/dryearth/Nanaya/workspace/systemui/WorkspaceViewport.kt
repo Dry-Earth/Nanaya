@@ -42,7 +42,7 @@ internal class WorkspaceViewport(
                 check(listOf(insets.left, insets.top, insets.right, insets.bottom).all { it >= 0 })
                 check(insets.left.toLong() + insets.right < snapshot.width - 1L)
                 check(insets.top.toLong() + insets.bottom < snapshot.height - 1L)
-                check(buttonsEnabled || insets == WorkspaceNavigationInsets())
+                check(buttonsEnabled || (insets.left == 0 && insets.right == 0 && insets.bottom == 0))
                 snapshot
             }.getOrNull()
         }
@@ -160,7 +160,8 @@ internal class WorkspaceViewport(
         val encoded = runCatching { preferences?.getString(key, null) }.getOrNull()
         val savedProfile = WorkspaceLayoutProfile.decode(encoded)?.takeIf {
             it.geometry.screenWidth == width && it.geometry.screenHeight == height &&
-                (navigationButtonsEnabled || it.geometry.navigationInsets == WorkspaceNavigationInsets())
+                (navigationButtonsEnabled || it.geometry.navigationInsets.let { i ->
+                    i.left == 0 && i.right == 0 && i.bottom == 0 })
         }?.let { it.copy(geometry = it.geometry.copy(displayRotation = rotation)) }
         if (savedProfile != null) {
             val g = savedProfile.geometry
@@ -179,13 +180,17 @@ internal class WorkspaceViewport(
         }
         runCatching {
             // No inset-dispatch listener: only an unseen configuration/manual
-            // recalibration reaches WindowMetrics. Gesture mode reserves no bar.
+            // recalibration reaches WindowMetrics. The workspace never draws into
+            // the status bar, so its inset is always reserved on top.
             val window = context.getSystemService(WindowManager::class.java).maximumWindowMetrics
             check(width > 1 && height > 1)
+            val bars = window.windowInsets
+            val statusTop = bars.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
             val navigation = if (navigationButtonsEnabled) {
-                val inset = window.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
-                WorkspaceNavigationInsets(inset.left, inset.top, inset.right, inset.bottom)
-            } else WorkspaceNavigationInsets()
+                val inset = bars.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+                WorkspaceNavigationInsets(inset.left, maxOf(inset.top, statusTop),
+                    inset.right, inset.bottom)
+            } else WorkspaceNavigationInsets(0, statusTop, 0, 0)
             Snapshot(width, height, metrics.density, navigation, rotation)
         }.onSuccess { measured ->
             updateSnapshot(measured, key)
@@ -222,8 +227,9 @@ internal class WorkspaceViewport(
 
     private companion object {
         const val MODE_KEY = "navigation_buttons_enabled"
-        const val BUTTONS_PREFIX = "buttons_v1:"
-        const val FULL_PREFIX = "full_v1:"
+        // v2: gesture mode also reserves the real status bar inset on top.
+        const val BUTTONS_PREFIX = "buttons_v2:"
+        const val FULL_PREFIX = "full_v2:"
         const val MAX_PROFILES = 16
     }
 }
