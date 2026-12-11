@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -56,6 +57,7 @@ class WorkspaceWindowController(
     private var contentHighlightView: View? = null
     private var slotWindows: List<VirtualDisplaySlot> = emptyList()
     private var secondarySlot: VirtualDisplaySlot? = null
+    private var secondaryExitTask: TaskRepository.RetainedTask? = null
     private var slotBackgroundSwipeEnabled = true
     private var frostStrength = 50
     private val swapAnimator = WorkspaceSwapAnimator(context)
@@ -420,6 +422,7 @@ class WorkspaceWindowController(
                 secondary.setCanvasOverride(secondaryCanvas(geometry))
                 secondary.view.touchForwarder = ::forwardSecondaryTouch
                 secondary.view.autoRevealContent = true
+                secondary.setListener(secondarySlotListener)
                 secondarySlot = secondary
                 ControlAreaPager(
                     context, strip, secondary.view,
@@ -1017,6 +1020,38 @@ class WorkspaceWindowController(
         slot.activate()
     }
 
+    private val secondarySlotListener = object : VirtualDisplaySlot.Listener {
+        override fun onDisplayReady(slotIndex: Int, displayId: Int) = restoreSecondaryExitTask(displayId)
+        override fun onDisplayReleased(slotIndex: Int, displayId: Int?, reason: String) = Unit
+        override fun onDisplayFailed(slotIndex: Int, message: String) = Unit
+    }
+
+    /** Same retention as the sidebar slots: bring the parked task back unless it
+      * changed, moved elsewhere or was used on the phone since exit. */
+    private fun restoreSecondaryExitTask(displayId: Int) {
+        val saved = secondaryExitTask ?: return
+        secondaryExitTask = null
+        runCatching {
+            val current = taskRepository.recentTasks(saved.userId).getOrNull()
+                ?.firstOrNull { it.taskId == saved.taskId && it.userId == saved.userId }
+            val live = taskRepository.findTask(saved.taskId)
+            if (current == null || current.baseComponent != saved.baseComponent ||
+                !current.baseIntent.filterEquals(saved.baseIntent) ||
+                current.lastActiveTime > saved.lastActiveTime ||
+                taskRepository.foregroundTask()?.taskId == saved.taskId ||
+                (live != null && (live.displayId != Display.DEFAULT_DISPLAY || live.vendorWindowed))
+            ) {
+                WorkspaceLog.info("secondary_window", "Discarded changed/removed task=${saved.taskId}")
+                return@runCatching
+            }
+            if (live == null) taskRepository.restoreRecentTask(saved.taskId, displayId).getOrThrow()
+            else ActivityTaskManagerCompat.moveTaskToDisplay(saved.taskId, displayId).getOrThrow()
+            WorkspaceLog.info("secondary_window", "Restored task=${saved.taskId} display=$displayId")
+        }.onFailure {
+            WorkspaceLog.warn("secondary_window", "Could not restore task=${saved.taskId}", it)
+        }
+    }
+
     /** Park the secondary display's tasks onto the default display before releasing it. */
     private fun parkAndDeactivateSecondaryWindow() {
         val slot = secondarySlot ?: return
@@ -1026,14 +1061,20 @@ class WorkspaceWindowController(
                 val densityDpi = context.resources.displayMetrics.densityDpi
                 val windowingMode = ActivityTaskManagerCompat.resolveWindowingMode("WINDOWING_MODE_FULLSCREEN")
                     ?: WINDOWING_MODE_FULLSCREEN_FALLBACK
-                taskRepository.runningTasks()
+                val tasks = taskRepository.runningTasks()
                     .filter { it.displayId == displayId && it.token != null }
-                    .forEach { task ->
-                        WindowContainerTransactionCompat.parkInDefaultDisplay(
-                            checkNotNull(task.token), Rect(), densityDpi, windowingMode,
-                        ).getOrThrow()
-                        WorkspaceLog.info("secondary_window", "Parked task=${task.taskId}")
-                    }
+                tasks.forEach { task ->
+                    WindowContainerTransactionCompat.parkInDefaultDisplay(
+                        checkNotNull(task.token), Rect(), densityDpi, windowingMode,
+                    ).getOrThrow()
+                    WorkspaceLog.info("secondary_window", "Parked task=${task.taskId}")
+                }
+                // The top task owns the restore reservation for the next entry.
+                val top = tasks.firstOrNull()
+                secondaryExitTask = top?.userId?.let { userId ->
+                    taskRepository.recentTasks(userId).getOrNull()
+                        ?.firstOrNull { it.taskId == top.taskId }
+                }
             }.onFailure {
                 WorkspaceLog.warn("secondary_window", "Could not park secondary tasks", it)
             }
