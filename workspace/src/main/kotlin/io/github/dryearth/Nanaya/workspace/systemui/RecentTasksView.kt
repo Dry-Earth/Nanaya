@@ -746,7 +746,6 @@ private class PortraitRecentTaskCard(context: Context, icon: Drawable) : FrameLa
         scaleType = ImageView.ScaleType.FIT_CENTER
         background = GradientDrawable().apply {
             setColor(Color.rgb(43, 48, 56))
-            cornerRadius = dp(8).toFloat()
         }
         outlineProvider = ViewOutlineProvider.BACKGROUND
         clipToOutline = true

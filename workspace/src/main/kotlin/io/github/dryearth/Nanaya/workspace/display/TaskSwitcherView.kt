@@ -465,7 +465,8 @@ class TaskSwitcherView(
      * live content; empty/loading slots keep the same glass edge. */
     private fun glassCard() = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(14).toFloat()
+        // Square edges: the workspace windows are rectangles, mixed radii read as
+        // an accident rather than a design.
         // Specular sheen on top fading into a dark tint, like a pane of glass.
         orientation = GradientDrawable.Orientation.TOP_BOTTOM
         colors = intArrayOf(Color.argb(36, 255, 255, 255), Color.argb(42, 12, 18, 28))

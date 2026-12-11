@@ -85,6 +85,8 @@ object TaskSurfaceCompat {
     @Volatile
     private var activityManager: ActivityManager? = null
     private val activePresentations = ConcurrentHashMap<Int, ActivePresentation>()
+    // HOME stays on display 0 but must never show through the workspace panels.
+    private val hiddenTasks = ConcurrentHashMap<Int, Any>()
     // A remote card animates a parent of the organizer surface. Only that parent
     // carries the workspace transform until Shell reparents the task at finish.
     private val remoteCardOwners = ConcurrentHashMap<Int, Any>()
@@ -223,6 +225,7 @@ object TaskSurfaceCompat {
         observedStates.remove(taskId)
         observedLeashes.remove(taskId)
         slotSurfaces.remove(taskId)
+        hiddenTasks.remove(taskId)
         // An OEM reparent may vanish/reappear with a replacement leash. Preserve
         // the target transform until reapply binds that leash or the owner restores
         // the task. Missing observed ownership prevents commits to the old surface.
@@ -575,6 +578,46 @@ object TaskSurfaceCompat {
         return retained
     }
 
+    /** Keep a task (HOME) on display 0 without showing it: the wallpaper stays
+      * lit behind the glass panels and no desktop frame can leak through. */
+    fun hideTask(taskId: Int): Result<Unit> = runCatching {
+        require(taskId > 0) { "Invalid taskId=$taskId" }
+        val leash = findTaskLeash(taskId, allowHomeRoot = true)
+            ?: error("WM Shell task leash unavailable for taskId=$taskId")
+        check(isValid(leash)) { "WM Shell task leash is invalid for taskId=$taskId" }
+        writeAlpha(taskId, leash, 0f)
+        hiddenTasks[taskId] = leash
+        WorkspaceLog.info("task_surface", "Hidden behind the workspace taskId=$taskId")
+    }.onFailure { error ->
+        WorkspaceLog.warn("task_surface", "Unable to hide taskId=$taskId", error)
+    }
+
+    fun isTaskHidden(taskId: Int): Boolean = hiddenTasks.containsKey(taskId)
+
+    /** Workspace exit: make every hidden task visible again. */
+    fun showHiddenTasks() {
+        hiddenTasks.entries.toList().forEach { (taskId, leash) ->
+            if (hiddenTasks.remove(taskId, leash) && isValid(leash)) {
+                runCatching { writeAlpha(taskId, leash, 1f) }
+                    .onSuccess { WorkspaceLog.info("task_surface", "Shown again taskId=$taskId") }
+            }
+        }
+    }
+
+    private fun writeAlpha(taskId: Int, leash: Any, alpha: Float) {
+        val loader = hostClassLoader ?: error("SystemUI host class loader is unavailable")
+        val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction", false, loader)
+        val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+        transactionGuard.ownedTransaction {
+            try {
+                invokeRequired(transaction, "setAlpha", leash, alpha)
+                invokeRequired(transaction, "apply")
+            } finally {
+                invokeOptional(transaction, "close")
+            }
+        }
+    }
+
     fun restore(taskId: Int, animateToFullscreen: Boolean = false): Result<Unit> = runCatching {
         val previous = activePresentations[taskId]
         if (animateToFullscreen && !remoteCardOwners.containsKey(taskId) && previous != null && isValid(previous.leash) &&
@@ -760,6 +803,13 @@ object TaskSurfaceCompat {
         // WM Shell's animation and finish transactions can be queued before presentation.
         // Fit at commit, after their writes, so no identity-sized frame reaches the display
         // between polling corrections. Use the current animation frame, not its final target.
+        // A task the workspace keeps hidden (HOME) must stay invisible even when
+        // Shell transactions reset surface alpha for their own animations.
+        hiddenTasks.forEach { (taskId, leash) ->
+            if (isValid(leash) && ownedTaskLeash(taskId) === leash) {
+                invokeOptional(transaction, "setAlpha", leash, 0f)
+            }
+        }
         activePresentations.values.forEach { presentation ->
             if (remoteCardOwners.containsKey(presentation.taskId) || activePresentations[presentation.taskId] !== presentation ||
                 ownedTaskLeash(presentation.taskId) !== presentation.leash ||

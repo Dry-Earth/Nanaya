@@ -68,7 +68,7 @@ class WorkspaceController(
             SystemServerWorkspaceBridge.publish(applicationContext, false)
             SystemUiRootTransformController.setActive(false)
             SystemDialogLayoutController.setGeometry(null)
-            mainTaskPresenter.restoreForeground().onFailure { rollbackError ->
+            mainTaskPresenter.restoreForeground(showHidden = true).onFailure { rollbackError ->
                 WorkspaceLog.warn("workspace", "Unable to restore main task after resume failure", rollbackError)
             }
             runCatching { windowController.hide() }.onFailure(it::addSuppressed)
@@ -165,6 +165,11 @@ class WorkspaceController(
         return try {
             val requestedGeometry = windowController.currentGeometry(refreshViewport = true)
             SystemUiRootTransformController.setGeometry(requestedGeometry)
+            // Entering from an app leaves the launcher behind the scaled main window;
+            // hide it before the glass panels appear so they blur the wallpaper only.
+            mainTaskPresenter.hideHome().onFailure {
+                WorkspaceLog.warn("workspace", "Unable to hide the desktop on entry", it)
+            }
             mainTaskPresenter.presentForeground(requestedGeometry, animateFromFullscreen = true).getOrThrow()
             SystemUiRootTransformController.setActive(true)
             val geometry = windowController.show()
@@ -184,7 +189,7 @@ class WorkspaceController(
             )
             windowController.hide()
             SystemUiRootTransformController.setActive(false)
-            mainTaskPresenter.restoreForeground()
+            mainTaskPresenter.restoreForeground(showHidden = true)
             state = WorkspaceState.Faulted(error.message ?: error.javaClass.simpleName)
             WorkspaceLog.error("workspace", "Enter failed open", error)
             false
@@ -199,7 +204,10 @@ class WorkspaceController(
             SystemServerWorkspaceBridge.publish(applicationContext, false)
             SystemDialogLayoutController.setGeometry(null)
             SystemUiRootTransformController.setActive(false)
-            val restoreResult = mainTaskPresenter.restoreForeground(animateToFullscreen = true)
+            val restoreResult = mainTaskPresenter.restoreForeground(
+                animateToFullscreen = true,
+                showHidden = true,
+            )
             windowController.hide()
             restoreResult.getOrThrow()
             state = WorkspaceState.Disabled

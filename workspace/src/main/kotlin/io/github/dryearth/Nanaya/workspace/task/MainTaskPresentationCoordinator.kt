@@ -51,16 +51,15 @@ class MainTaskPresentationCoordinator(context: Context) {
         animateFromFullscreen: Boolean = false,
     ): Result<Unit> {
         if (task.component.packageName == homePackage) {
-            if (TaskSurfaceCompat.isRecentsHandoffActive()) {
-                // A root-scaled recents transition owns the home surface. Presenting
-                // it now would double-scale the overview; the handoff finish fits it.
-                WorkspaceLog.info("main_task_presenter", "Deferring HOME presentation during recents handoff")
-                return Result.success(Unit)
-            }
-            // HOME is presented through the same leash path as ordinary apps so its
-            // taps map through WorkspaceMainTaskInputHook; keep the preview callback.
-            WorkspaceLog.info("main_task_presenter", "Foreground task is HOME; presenting via leash")
+            // The workspace never presents the desktop in the main window. HOME stays
+            // on display 0 but hidden, so the wallpaper (not a scaled/cropped desktop)
+            // is what the glass panels and the empty content area show.
+            WorkspaceLog.info("main_task_presenter", "Foreground task is HOME; keeping the desktop hidden")
             notifyHomePresented()
+            // Release any app the main window was showing before HOME took over.
+            restoreForeground()
+            TaskSurfaceCompat.hideTask(task.taskId)
+            return Result.success(Unit)
         }
         if (task.component.packageName == TriggerBroadcastContract.SYSTEM_UI_PACKAGE) {
             return Result.failure(
@@ -103,10 +102,23 @@ class MainTaskPresentationCoordinator(context: Context) {
         val foreground = tasks.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY }
             ?: error("No foreground Display 0 task")
         val homePackage = TriggerBroadcastContract.resolveHomePackage(applicationContext)
+        val home = tasks.firstOrNull {
+            it.displayId == Display.DEFAULT_DISPLAY && it.component.packageName == homePackage
+        }
         if (foreground.component.packageName == homePackage) {
-            // HOME now shares the leash presentation path; fall through so it is
-            // fitted by the same transform and input mapping as ordinary apps.
+            // Never fit the desktop into the main window; keep it hidden behind the
+            // workspace instead of scaling it like an ordinary app.
             notifyHomePresented()
+            restoreForeground()
+            if (!TaskSurfaceCompat.isTaskHidden(foreground.taskId)) {
+                TaskSurfaceCompat.hideTask(foreground.taskId)
+            }
+            return@runCatching
+        }
+        // The desktop is hidden for the whole workspace session, not just while it is
+        // the foreground task, so the glass panels always blur the wallpaper.
+        if (home != null && !TaskSurfaceCompat.isTaskHidden(home.taskId)) {
+            TaskSurfaceCompat.hideTask(home.taskId)
         }
         if (foreground.component.packageName == TriggerBroadcastContract.SYSTEM_UI_PACKAGE) {
             return@runCatching
@@ -141,7 +153,23 @@ class MainTaskPresentationCoordinator(context: Context) {
 
     fun currentTaskId(): Int? = presentedTaskId
 
-    fun restoreForeground(animateToFullscreen: Boolean = false): Result<Unit> {
+    /** Hide HOME right away, before a display move can reveal the desktop. */
+    fun hideHome(): Result<Unit> {
+        val homePackage = TriggerBroadcastContract.resolveHomePackage(applicationContext)
+            ?: return Result.success(Unit)
+        val home = taskRepository.runningTasks().firstOrNull {
+            it.displayId == Display.DEFAULT_DISPLAY && it.component.packageName == homePackage
+        } ?: return Result.success(Unit)
+        return TaskSurfaceCompat.hideTask(home.taskId)
+    }
+
+    fun restoreForeground(
+        animateToFullscreen: Boolean = false,
+        showHidden: Boolean = false,
+    ): Result<Unit> {
+        // Only a workspace exit/abort reveals the desktop again; ordinary reconciles
+        // keep it hidden so the glass never shows an unscaled HOME behind an app.
+        if (showHidden) TaskSurfaceCompat.showHiddenTasks()
         val taskId = presentedTaskId ?: return Result.success(Unit)
         val presenter = activePresenter ?: return Result.success(Unit)
         val restored = if (animateToFullscreen && presenter === surfacePresenter) {

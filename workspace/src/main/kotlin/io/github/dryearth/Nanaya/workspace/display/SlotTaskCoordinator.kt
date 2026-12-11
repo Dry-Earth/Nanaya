@@ -1206,6 +1206,12 @@ class SlotTaskCoordinator(
             record.migrationRecoveryDeadline =
                 SystemClock.uptimeMillis() + MIGRATION_RECOVERY_WINDOW_MS
             record.migrationRecoveryAttempts = 0
+            // The desktop is revealed the moment the main task leaves display 0.
+            // Hide it first so the workspace background (wallpaper/glass) shows
+            // instead of an unscaled desktop.
+            mainTaskPresenter.hideHome().onFailure {
+                WorkspaceLog.warn("slot_coordinator", "Unable to hide HOME before parking", it)
+            }
             moveTaskToDisplayAndWait(mainTask.taskId, targetDisplayId)
             movedToSlot = true
             // Never expose the identity-sized task on Display 0 between restore and move.
