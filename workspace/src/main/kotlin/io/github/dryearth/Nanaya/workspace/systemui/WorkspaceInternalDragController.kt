@@ -145,7 +145,13 @@ internal class WorkspaceInternalDragController(
                     WorkspaceLog.warn("slot_drag", "Internal drop failed", error)
                 }
                 // Fly the preview into the accepted target while the real move runs.
-                if (handled && target != null) animateDrop(current, target) else cancel()
+                if (handled && target != null) {
+                    // Clear the hover highlight up front: an interrupted flight
+                    // must never be able to strand a highlight border.
+                    hovered = null
+                    onHover(null)
+                    animateDrop(current, target)
+                } else cancel()
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancel()
         }
@@ -159,37 +165,50 @@ internal class WorkspaceInternalDragController(
         previewAnimator?.cancel()
         previewAnimator = null
         hovered = null
-        onHover(null)
-        onFinished()
+        // Every step is isolated: one throwing callback must never strand the
+        // highlight, the preview window or the source's touch-forward state.
+        runCatching { onHover(null) }
+            .onFailure { WorkspaceLog.warn("slot_drag", "Hover clear failed", it) }
+        runCatching { onFinished() }
+            .onFailure { WorkspaceLog.warn("slot_drag", "Drag finish callback failed", it) }
         runCatching { manager.removeViewImmediate(current.preview) }
         current.preview.bitmap?.recycle()
         current.source.isPressed = false
         current.source.cancelLongPress()
         current.source.parent?.requestDisallowInterceptTouchEvent(false)
-        (current.source as? TaskSwitcherView)?.finishInternalDrag()
+        runCatching { (current.source as? TaskSwitcherView)?.finishInternalDrag() }
+            .onFailure { WorkspaceLog.warn("slot_drag", "Source drag reset failed", it) }
     }
 
     /** Fly the preview into the drop target while the real task move runs. */
     private fun animateDrop(current: Session, target: Target) {
         val rect = targetBounds(target)
         if (rect == null) { cancel(); return }
+        // Safety net: even a broken animator must not keep the session alive.
+        handler.removeCallbacks(timeout)
+        handler.postDelayed(timeout, 2_000L)
         val from = PointF(current.preview.point)
         val to = PointF(rect.exactCenterX(), rect.exactCenterY())
         previewAnimator?.cancel()
-        previewAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 200L
-            interpolator = DecelerateInterpolator(1.4f)
-            addUpdateListener {
-                val f = it.animatedValue as Float
-                current.preview.point.set(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f)
-                current.preview.pop = 1f - 0.45f * f
-                current.preview.alpha = 1f - f * f
-                current.preview.invalidate()
+        runCatching {
+            previewAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 200L
+                interpolator = DecelerateInterpolator(1.4f)
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    current.preview.point.set(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f)
+                    current.preview.pop = 1f - 0.45f * f
+                    current.preview.alpha = 1f - f * f
+                    current.preview.invalidate()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = cancel()
+                })
+                start()
             }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) = cancel()
-            })
-            start()
+        }.onFailure {
+            WorkspaceLog.warn("slot_drag", "Drop flight unavailable", it)
+            cancel()
         }
     }
 

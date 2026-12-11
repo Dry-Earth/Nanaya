@@ -311,8 +311,12 @@ class TaskSwitcherView(
         forwardLastEvent?.recycle()
         forwardLastEvent = null
         listener?.onSlotDragEnded()
-        textureView.animate().cancel()
-        if (autoRevealContent || (!busy && currentState is SlotState.Occupied)) textureView.alpha = 1f
+        // Only the secondary fade is ours to cancel; slot entrance/exit
+        // animations on the texture must keep running undisturbed.
+        if (autoRevealContent) {
+            textureView.animate().cancel()
+            textureView.alpha = 1f
+        } else if (!busy && currentState is SlotState.Occupied) textureView.alpha = 1f
     }
 
     private fun handleDrag(event: DragEvent): Boolean {

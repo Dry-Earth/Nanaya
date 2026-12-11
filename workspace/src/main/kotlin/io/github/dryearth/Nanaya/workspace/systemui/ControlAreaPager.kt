@@ -159,14 +159,14 @@ internal class ControlAreaPager(
 
     fun isSecondaryPageSelected() = selectedPage == 0
 
-    /** Soft pop for freshly landed secondary-window content. */
+    /** Soft pop for freshly landed secondary-window content. Scale only: an
+      * alpha dip would expose the window background and read as a flash. */
     fun playSecondaryEntrance() {
         secondaryContent.animate().cancel()
-        secondaryContent.scaleX = 0.94f
-        secondaryContent.scaleY = 0.94f
-        secondaryContent.alpha = 0.2f
-        secondaryContent.animate().scaleX(1f).scaleY(1f).alpha(1f)
-            .setDuration(200L).setInterpolator(DecelerateInterpolator(1.4f)).start()
+        secondaryContent.scaleX = 0.97f
+        secondaryContent.scaleY = 0.97f
+        secondaryContent.animate().scaleX(1f).scaleY(1f)
+            .setDuration(180L).setInterpolator(DecelerateInterpolator(1.4f)).start()
     }
 
     private fun isInternalDragActive() = appStrip.isInternalAppDragActive() || tasks.isInternalDragActive() ||
