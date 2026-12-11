@@ -38,6 +38,7 @@ class SlotTaskCoordinator(
         { _, move, finished -> try { move() } finally { finished() } },
     private val onInternalSlotDrag: (TaskSwitcherView, SlotTaskDrag) -> Boolean = { _, _ -> false },
     private val onInternalDragTouch: (android.view.View, android.view.MotionEvent) -> Boolean = { _, _ -> false },
+    private val onCancelSwapPreview: () -> Unit = {},
 ) : VirtualDisplaySlot.Listener, TaskSwitcherView.Listener {
     private data class SlotRecord(
         var state: SlotState = SlotState.Empty,
@@ -83,6 +84,7 @@ class SlotTaskCoordinator(
     private var recentSelectionGeneration = 0
     private var activeDrag: SlotTaskDrag? = null
     private var visualTransitionPending = false
+    private var visualMoveCompleted = false
     private var transitionGeneration = 0
     private val refreshPolicy = WorkspaceRefreshPolicy()
     private var reconciliationAt = 0L
@@ -652,6 +654,10 @@ class SlotTaskCoordinator(
                 if (selectedSlot >= 0) onSlotClicked(selectedSlot)
             }
             WorkspaceLog.info("slot_coordinator", "Queued slot tap slot=$slotIndex")
+            // Past the logical move the remaining preview is cosmetic: a static
+            // app never repaints, so the live-frame handoff would hold this tap
+            // for the full timeout. Retire the preview and run the tap now.
+            if (visualTransitionPending && visualMoveCompleted) onCancelSwapPreview()
             return
         }
         if (slotRecords[slotIndex].state is SlotState.Failed) {
@@ -980,6 +986,7 @@ class SlotTaskCoordinator(
         if (!visualTransitionPending) return
         transitionGeneration += 1
         visualTransitionPending = false
+        visualMoveCompleted = false
         transitionInProgress = false
         pendingSelection = null
         slots.forEach { it.view.setBusy(suspended || recentSelectionPending) }
@@ -1430,6 +1437,7 @@ class SlotTaskCoordinator(
         var movePerformed = false
         var moveResult: Result<Unit>? = null
         transitionInProgress = true
+        visualMoveCompleted = false
         refreshPolicy.onTaskChanged(SystemClock.uptimeMillis())
         pendingSelection = null
         mainSelectionGeneration += 1
@@ -1457,12 +1465,14 @@ class SlotTaskCoordinator(
                 if (animated) showMessage(AppLanguage.string(applicationContext, R.string.window_swap_incomplete))
             }
             moveResult = result
+            visualMoveCompleted = true
             WorkspaceLog.info("slot_coordinator", "Transition move completed $label")
             return result
         }
         fun finishTransition() {
             if (token != transitionGeneration || !transitionInProgress) return
             visualTransitionPending = false
+            visualMoveCompleted = false
             transitionInProgress = false
             slots.forEach { it.view.setBusy(suspended || recentSelectionPending) }
             onFinished?.invoke(moveResult?.isSuccess == true)
