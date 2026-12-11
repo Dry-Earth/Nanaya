@@ -199,7 +199,7 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
             val existing = backdrop ?: return
             // Keep the layer while the exit animation still shows workspace panels.
             if (findPanelAnchor(display) != null) return
-            runCatching { transaction.remove(existing) }
+            runCatching { call(transaction, "remove", existing) }
             existing.release()
             backdrop = null
             WorkspaceLog.info("native_floating_layer", "Removed dark workspace backdrop")
@@ -221,7 +221,7 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
                     .build()
             }.getOrNull() ?: return
             runCatching {
-                transaction.show(created)
+                call(transaction, "show", created)
                 call(transaction, "setColor", created, BACKDROP_COLOR)
                 cropBackdrop(transaction, created, Rect(0, 0, side, side))
             }.onFailure {
