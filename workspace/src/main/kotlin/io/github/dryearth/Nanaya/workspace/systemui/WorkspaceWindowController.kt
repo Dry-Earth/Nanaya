@@ -414,7 +414,7 @@ class WorkspaceWindowController(
                     )
                 },
                 onAppDragTouch = internalDrag::touch,
-            ).also { strip ->
+            ).let { strip ->
                 appStrip = strip
                 val secondary = VirtualDisplaySlot(context, SECONDARY_SLOT_INDEX)
                 secondary.setCanvasOverride(secondaryCanvas(geometry))
