@@ -159,6 +159,16 @@ internal class ControlAreaPager(
 
     fun isSecondaryPageSelected() = selectedPage == 0
 
+    /** Soft pop for freshly landed secondary-window content. */
+    fun playSecondaryEntrance() {
+        secondaryContent.animate().cancel()
+        secondaryContent.scaleX = 0.94f
+        secondaryContent.scaleY = 0.94f
+        secondaryContent.alpha = 0.2f
+        secondaryContent.animate().scaleX(1f).scaleY(1f).alpha(1f)
+            .setDuration(200L).setInterpolator(DecelerateInterpolator(1.4f)).start()
+    }
+
     private fun isInternalDragActive() = appStrip.isInternalAppDragActive() || tasks.isInternalDragActive() ||
         (secondaryContent as? TaskSwitcherView)?.isForwardDragActive() == true
 

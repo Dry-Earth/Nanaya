@@ -1,5 +1,8 @@
 package io.github.dryearth.Nanaya.workspace.systemui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,6 +17,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import io.github.dryearth.Nanaya.workspace.display.SlotTaskDrag
 import io.github.dryearth.Nanaya.workspace.display.TaskSwitcherView
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
@@ -54,6 +59,7 @@ internal class WorkspaceInternalDragController(
     private var hovered: Target? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val timeout = Runnable { cancel() }
+    private var previewAnimator: ValueAnimator? = null
 
     fun start(source: View, payload: Payload): Boolean {
         if (session != null || !source.isAttachedToWindow || source.width <= 0 || source.height <= 0) return false
@@ -84,6 +90,19 @@ internal class WorkspaceInternalDragController(
             source.parent?.requestDisallowInterceptTouchEvent(true)
             source.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             handler.postDelayed(timeout, 30_000L)
+            // Pop the preview into the hand instead of blinking it to full size.
+            view.pop = 0.72f
+            view.alpha = 0.72f
+            previewAnimator = ValueAnimator.ofFloat(0.72f, 1f).apply {
+                duration = 150L
+                interpolator = OvershootInterpolator(1.6f)
+                addUpdateListener {
+                    view.pop = it.animatedValue as Float
+                    view.alpha = view.pop.coerceAtMost(1f)
+                    view.invalidate()
+                }
+                start()
+            }
             true
         }.getOrElse {
             bitmap?.recycle()
@@ -118,12 +137,15 @@ internal class WorkspaceInternalDragController(
             MotionEvent.ACTION_UP -> {
                 (current.payload as? Payload.Slot)?.drag?.dropPoint = point
                 val target = targetAt(point, current.payload)
+                var handled = false
                 try {
-                    val handled = target != null && onDrop(current.payload, target)
+                    handled = target != null && onDrop(current.payload, target)
                     WorkspaceLog.info("slot_drag", "Internal drop target=$target handled=$handled")
                 } catch (error: Throwable) {
                     WorkspaceLog.warn("slot_drag", "Internal drop failed", error)
-                } finally { cancel() }
+                }
+                // Fly the preview into the accepted target while the real move runs.
+                if (handled && target != null) animateDrop(current, target) else cancel()
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancel()
         }
@@ -134,6 +156,8 @@ internal class WorkspaceInternalDragController(
         handler.removeCallbacks(timeout)
         val current = session ?: return
         session = null
+        previewAnimator?.cancel()
+        previewAnimator = null
         hovered = null
         onHover(null)
         onFinished()
@@ -143,6 +167,43 @@ internal class WorkspaceInternalDragController(
         current.source.cancelLongPress()
         current.source.parent?.requestDisallowInterceptTouchEvent(false)
         (current.source as? TaskSwitcherView)?.finishInternalDrag()
+    }
+
+    /** Fly the preview into the drop target while the real task move runs. */
+    private fun animateDrop(current: Session, target: Target) {
+        val rect = targetBounds(target)
+        if (rect == null) { cancel(); return }
+        val from = PointF(current.preview.point)
+        val to = PointF(rect.exactCenterX(), rect.exactCenterY())
+        previewAnimator?.cancel()
+        previewAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator(1.4f)
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                current.preview.point.set(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f)
+                current.preview.pop = 1f - 0.45f * f
+                current.preview.alpha = 1f - f * f
+                current.preview.invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = cancel()
+            })
+            start()
+        }
+    }
+
+    private fun targetBounds(target: Target): Rect? {
+        val screen = geometry()
+        return when (target) {
+            is Target.Slot -> {
+                val bounds = Rect()
+                if (slots().getOrNull(target.index)?.getScreenVisibleRect(bounds) == true) bounds else null
+            }
+            Target.Main -> Rect(screen.contentLeft, screen.contentTop, screen.contentRight, screen.contentBottom)
+            Target.Secondary, Target.Background -> Rect(screen.controlLeft, screen.controlTop,
+                screen.controlLeft + screen.controlWidth, screen.controlTop + screen.controlHeight)
+        }
     }
 
     private fun targetAt(point: PointF, payload: Payload): Target? {
@@ -174,13 +235,15 @@ internal class WorkspaceInternalDragController(
 
     private inner class Preview(val bitmap: Bitmap?, sourceWidth: Int, sourceHeight: Int) : View(context) {
         val point = PointF()
+        var pop = 1f
         private val previewWidth = sourceWidth * 0.88f
         private val previewHeight = sourceHeight * 0.88f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val destination = RectF()
         override fun onDraw(canvas: Canvas) {
-            destination.set(point.x - previewWidth / 2, point.y - previewHeight / 2,
-                point.x + previewWidth / 2, point.y + previewHeight / 2)
+            val w = previewWidth * pop
+            val h = previewHeight * pop
+            destination.set(point.x - w / 2, point.y - h / 2, point.x + w / 2, point.y + h / 2)
             if (bitmap != null && !bitmap.isRecycled) canvas.drawBitmap(bitmap, null, destination, paint)
             else { paint.color = Color.argb(150, 40, 94, 114); canvas.drawRoundRect(destination, 16f, 16f, paint) }
         }

@@ -718,7 +718,9 @@ class WorkspaceWindowController(
 
     private fun highlightInternalDragTarget(target: WorkspaceInternalDragController.Target?) {
         slotWindows.forEachIndexed { index, slot ->
-            slot.view.setDropHighlighted(target == WorkspaceInternalDragController.Target.Slot(index))
+            val highlighted = target == WorkspaceInternalDragController.Target.Slot(index)
+            slot.view.setDropHighlighted(highlighted)
+            if (highlighted) attentionPulse(slot.view, scale = true)
         }
         controlAreaPager?.setDropTargetHighlighted(
             background = target == WorkspaceInternalDragController.Target.Background,
@@ -732,6 +734,25 @@ class WorkspaceWindowController(
                     cornerRadius = dp(8)
                 }
             } else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        if (target == WorkspaceInternalDragController.Target.Main) {
+            contentHighlightView?.let { attentionPulse(it, scale = false) }
+        }
+    }
+
+    /** A fresh drop target snaps to attention: slots pop with a settle scale,
+      * the full-screen main highlight just fades in. */
+    private fun attentionPulse(view: android.view.View, scale: Boolean) {
+        view.animate().cancel()
+        val animator = if (scale) {
+            view.scaleX = 0.965f
+            view.scaleY = 0.965f
+            view.animate().scaleX(1f).scaleY(1f)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2.2f))
+        } else {
+            view.alpha = 0.35f
+            view.animate().alpha(1f)
+        }
+        animator.setDuration(180L).start()
     }
 
     private fun dropInternalPayload(
@@ -755,6 +776,7 @@ class WorkspaceWindowController(
                     autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch()).isSuccess
                 is WorkspaceInternalDragController.Payload.SecondaryTask ->
                     coordinator.swapMainAndSecondary(payload.displayId)
+                        .also { swapped -> if (swapped) controlAreaPager?.playSecondaryEntrance() }
             }
             WorkspaceInternalDragController.Target.Secondary -> when (payload) {
                 is WorkspaceInternalDragController.Payload.App -> dropAppInSecondaryWindow(payload.intent)
@@ -1102,7 +1124,9 @@ class WorkspaceWindowController(
             WorkspaceLog.warn("secondary_window", "Could not park the previous secondary task", it)
         }
         controlAreaPager?.showSecondaryPage()
-        return slot.launch(intent).isSuccess
+        val launched = slot.launch(intent).isSuccess
+        if (launched) controlAreaPager?.playSecondaryEntrance()
+        return launched
     }
 
     /** Drop target for recent-task cards: move or restore the task onto the secondary display. */
@@ -1110,7 +1134,7 @@ class WorkspaceWindowController(
         val slot = secondarySlot ?: return false
         val displayId = slot.displayId() ?: return false
         if (!workspaceVisible || suspended) return false
-        return runCatching {
+        val dropped = runCatching {
             parkSecondaryTasks(displayId, exceptTaskId = selected.taskId)
             val live = taskRepository.findTask(selected.taskId)
             if (live == null) taskRepository.restoreRecentTask(selected.taskId, displayId).getOrThrow()
@@ -1125,6 +1149,8 @@ class WorkspaceWindowController(
         }.onFailure {
             WorkspaceLog.warn("secondary_window", "Could not drop task=${selected.taskId} into the secondary window", it)
         }.isSuccess
+        if (dropped) controlAreaPager?.playSecondaryEntrance()
+        return dropped
     }
 
     /** Park the secondary display's tasks onto the default display before releasing it. */
