@@ -159,6 +159,7 @@ class TaskSwitcherView(
 
     fun showWaiting() {
         backgroundSwipe.cancel()
+        if (autoRevealContent) return
         waiting = true
         textureView.animate().cancel()
         textureView.animate()
@@ -171,6 +172,21 @@ class TaskSwitcherView(
         statusView.animate().cancel()
         setStatusVisible(currentState !is SlotState.Occupied)
     }
+
+    /** The secondary window has no task coordinator to render slot states; it
+      * shows the live buffer unconditionally instead of Empty/Waiting visuals. */
+    var autoRevealContent = false
+        set(value) {
+            field = value
+            if (value) {
+                waiting = false
+                textureView.animate().cancel()
+                textureView.alpha = 1f
+                textureView.scaleX = 1f
+                textureView.scaleY = 1f
+                setStatusVisible(false)
+            }
+        }
 
     fun setBusy(isBusy: Boolean) {
         busy = isBusy
@@ -314,6 +330,13 @@ class TaskSwitcherView(
 
     private fun showReady(highlighted: Boolean = false, animated: Boolean = false) {
         textureView.animate().cancel()
+        if (autoRevealContent) {
+            textureView.alpha = 1f
+            textureView.scaleX = 1f
+            textureView.scaleY = 1f
+            setStatusVisible(false)
+            return
+        }
         if (animated) {
             textureView.animate()
                 .alpha(0f)
