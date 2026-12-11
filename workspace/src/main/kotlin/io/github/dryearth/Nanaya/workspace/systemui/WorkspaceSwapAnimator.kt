@@ -39,6 +39,7 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
         returningHome: Boolean,
         promotingToMain: Boolean,
         fadeInPlace: Boolean,
+        maxHandoffDelayMs: Long = MAX_HANDOFF_DELAY_MS,
         move: () -> Boolean,
         isLiveReady: () -> Boolean,
         onFinished: () -> Unit,
@@ -106,7 +107,8 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
                                 promotingToMain -> MAIN_HANDOFF_DELAY_MS
                                 else -> MIN_HANDOFF_DELAY_MS
                             }
-                            awaitLiveFrame(preview, token, SystemClock.uptimeMillis(), handoffDelay, isLiveReady)
+                            awaitLiveFrame(preview, token, SystemClock.uptimeMillis(), handoffDelay,
+                                maxHandoffDelayMs, isLiveReady)
                         }
                     }
                     preview.invalidate()
@@ -121,19 +123,20 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
         token: Int,
         movedAt: Long,
         minimumDelayMs: Long,
+        maxDelayMs: Long,
         isLiveReady: () -> Boolean,
     ) {
         if (generation != token) return
         val elapsed = SystemClock.uptimeMillis() - movedAt
         val ready = elapsed >= minimumDelayMs && runCatching(isLiveReady).getOrDefault(false)
-        if (ready || elapsed >= MAX_HANDOFF_DELAY_MS) {
+        if (ready || elapsed >= maxDelayMs) {
             if (!ready) WorkspaceLog.warn("workspace_swap", "Live frame handoff timed out")
             // The live buffers are already drawing underneath the preview. Fade the
             // preview out instead of cutting, so a task that is still painting its
             // window background (a white first frame) blends in instead of flashing.
             preview.postOnAnimation { fadeOut(preview, token) }
         } else {
-            preview.postOnAnimation { awaitLiveFrame(preview, token, movedAt, minimumDelayMs, isLiveReady) }
+            preview.postOnAnimation { awaitLiveFrame(preview, token, movedAt, minimumDelayMs, maxDelayMs, isLiveReady) }
         }
     }
 
@@ -162,7 +165,7 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
         finished?.invoke()
     }
 
-    private companion object {
+    internal companion object {
         const val MIN_HANDOFF_DELAY_MS = 80L
         // Display-0 promotion resizes the task window; it briefly paints its window
         // background before the first content frame arrives.
@@ -174,6 +177,10 @@ internal class WorkspaceSwapAnimator(private val context: Context) {
         // a display exchange. A short ceiling cuts the preview early and shows the
         // still-blank live buffer, causing the "slot flashes then repaints" symptom.
         const val MAX_HANDOFF_DELAY_MS = 1_500L
+        // Slot-to-slot exchanges never touch display 0 and both virtual displays
+        // share one geometry, so idle swaps match the secondary strip's snappy
+        // feel: a short ceiling instead of the full WebView repaint wait.
+        const val SLOT_SWAP_HANDOFF_MAX_MS = 600L
     }
 }
 

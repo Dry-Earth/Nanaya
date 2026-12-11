@@ -891,6 +891,8 @@ class WorkspaceWindowController(
         val previewSlots = listOfNotNull(sourceSlot, targetSlot)
         var sourceFrame = sourceSlot.contentFrameSequence
         var targetFrame = targetSlot?.contentFrameSequence ?: 0L
+        val slotToSlot = !parkingMain && targetIndex != null
+        var lastContentProbe = 0L
         previewSlots.forEach { it.view.beginExchangePreview() }
         try {
             swapAnimator.animate(
@@ -904,6 +906,9 @@ class WorkspaceWindowController(
                 // A click exchange should read as a content change in place. Dragging
                 // keeps the spatial animation so the item still follows the finger.
                 fadeInPlace = drag == null && !parkingMain,
+                maxHandoffDelayMs = if (slotToSlot) {
+                    WorkspaceSwapAnimator.SLOT_SWAP_HANDOFF_MAX_MS
+                } else WorkspaceSwapAnimator.MAX_HANDOFF_DELAY_MS,
                 move = {
                     // Ignore frames produced while the old tasks were still in
                     // place. Handoff needs a buffer after the logical exchange.
@@ -913,17 +918,31 @@ class WorkspaceWindowController(
                 },
                 isLiveReady = {
                     val currentStates = slotCoordinator?.slotStates().orEmpty()
-                    fun slotReady(index: Int, slot: VirtualDisplaySlot, frame: Long): Boolean =
+                    fun slotReady(index: Int, slot: VirtualDisplaySlot, frame: Long): Boolean {
                         when (currentStates.getOrNull(index)) {
-                            is SlotState.Ready -> true
-                            // Require at least two new frames: the first frame of a
-                            // WebView-backed task after a display exchange is often a
-                            // blank surface. Waiting past it avoids the "flash then
-                            // repaint" of the slot content.
-                            is SlotState.Occupied -> slot.view.textureView.isAvailable &&
-                                slot.contentFrameSequence >= frame + 2
-                            else -> false
+                            is SlotState.Ready -> return true
+                            is SlotState.Occupied -> Unit
+                            else -> return false
                         }
+                        if (!slot.view.textureView.isAvailable) return false
+                        // Require at least two new frames: the first frame of a
+                        // WebView-backed task after a display exchange is often a
+                        // blank surface. Waiting past it avoids the "flash then
+                        // repaint" of the slot content.
+                        if (slot.contentFrameSequence >= frame + 2) return true
+                        // Slot-to-slot only: a static app never paints the second
+                        // frame, so idle swaps waited out the full ceiling. Accept
+                        // its first fresh frame once the pixels prove real content;
+                        // a uniform frame is a WebView still repainting - keep waiting.
+                        if (slotToSlot && slot.contentFrameSequence > frame) {
+                            val now = SystemClock.uptimeMillis()
+                            if (now - lastContentProbe >= CONTENT_PROBE_INTERVAL_MS) {
+                                lastContentProbe = now
+                                if (slotHasRenderedContent(slot)) return true
+                            }
+                        }
+                        return false
+                    }
                     val sourceReady = slotReady(sourceIndex, sourceSlot, sourceFrame)
                     val targetReady = if (targetIndex != null && targetSlot != null) {
                         slotReady(targetIndex, targetSlot, targetFrame)
@@ -950,6 +969,28 @@ class WorkspaceWindowController(
             throw error
         }
     }
+
+    /** One small capture decides whether the first fresh frame already shows the
+      * app's real content (final for a static app) or a uniform blank surface
+      * (a WebView mid-repaint, which must keep waiting for its second frame). */
+    private fun slotHasRenderedContent(slot: VirtualDisplaySlot): Boolean = runCatching {
+        val bitmap = slot.view.capturePreview(CONTENT_PROBE_WIDTH, CONTENT_PROBE_HEIGHT)
+            ?: return@runCatching false
+        // capturePreview follows the rail rotation, so trust the returned size.
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        var min = Int.MAX_VALUE
+        var max = Int.MIN_VALUE
+        for (pixel in pixels) {
+            val luma = (pixel shr 16 and 0xFF) + (pixel shr 8 and 0xFF) + (pixel and 0xFF)
+            if (luma < min) min = luma
+            if (luma > max) max = luma
+        }
+        max - min > CONTENT_PROBE_SPREAD
+    }.getOrDefault(false)
 
     private fun captureHomePreview(geometry: WorkspaceGeometry) {
         if (homePreviewCapturePending || suspended || !workspaceVisible || swapAnimator.isRunning) return
@@ -1250,6 +1291,10 @@ class WorkspaceWindowController(
             ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
         )
         const val HOME_PREVIEW_SETTLE_DELAY_MS = 100L
+        const val CONTENT_PROBE_WIDTH = 48
+        const val CONTENT_PROBE_HEIGHT = 96
+        const val CONTENT_PROBE_INTERVAL_MS = 120L
+        const val CONTENT_PROBE_SPREAD = 24
         const val RESUME_FRAME_FALLBACK_DELAY_MS = 250L
         const val WORKSPACE_ENTER_DURATION_MS = WorkspaceTransitionSpec.DURATION_MS
         const val WORKSPACE_EXIT_DURATION_MS = WorkspaceTransitionSpec.DURATION_MS
