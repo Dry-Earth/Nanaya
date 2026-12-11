@@ -64,6 +64,7 @@ class WorkspaceWindowController(
     private val swapAnimator = WorkspaceSwapAnimator(context)
     private val internalDrag = WorkspaceInternalDragController(
         context, ::geometry, { slotWindows.map { it.view } },
+        { controlAreaPager?.isSecondaryPageSelected() == true },
         ::highlightInternalDragTarget, ::dropInternalPayload,
         {
             appStrip?.finishInternalAppDrag()
@@ -105,7 +106,6 @@ class WorkspaceWindowController(
         slotCoordinator?.setSuspended(true)
         secondarySlot?.setSuspended(true)
         controlAreaPager?.setWorkspaceState(workspaceVisible, locked = true)
-        controlAreaPager?.setSecondarySwapVisible(false)
         // Keep TextureViews attached: GONE/removeView would destroy their virtual displays.
         records.forEach { record ->
             record.view.animate().cancel()
@@ -167,7 +167,6 @@ class WorkspaceWindowController(
             runCatching { secondarySlot?.setSuspended(false) }.onFailure {
                 WorkspaceLog.warn("workspace_unlock", "Secondary window resume pending", it)
             }
-            refreshSecondarySwapButton()
         }
         pendingResumeContent = resumeContent
         val host = records.firstOrNull { it.title == "NanayaWorkspaceTopBar" }?.view
@@ -277,10 +276,7 @@ class WorkspaceWindowController(
 
     fun onTasksChanged() {
         slotCoordinator?.onTasksChanged()
-        if (workspaceVisible && !suspended) {
-            controlAreaPager?.onTasksChanged()
-            refreshSecondarySwapButton()
-        }
+        if (workspaceVisible && !suspended) controlAreaPager?.onTasksChanged()
     }
 
     fun openFromLauncher(intent: Intent): Result<Unit> {
@@ -428,6 +424,16 @@ class WorkspaceWindowController(
                 secondary.setCanvasOverride(secondaryCanvas(geometry))
                 secondary.view.touchForwarder = ::forwardSecondaryTouch
                 secondary.view.autoRevealContent = true
+                secondary.view.forwardLongPressDrag = { source ->
+                    val displayId = secondarySlot?.displayId()
+                    val task = displayId?.let { id ->
+                        taskRepository.runningTasks().firstOrNull { it.displayId == id }
+                    }
+                    task != null && workspaceVisible && !suspended && internalDrag.start(
+                        source, WorkspaceInternalDragController.Payload.SecondaryTask(task.taskId, task.displayId),
+                    )
+                }
+                secondary.view.forwardDragTouch = internalDrag::touch
                 secondary.setListener(secondarySlotListener)
                 secondarySlot = secondary
                 ControlAreaPager(
@@ -451,7 +457,6 @@ class WorkspaceWindowController(
                         visibleSlotTaskIds() + listOfNotNull(taskRepository.foregroundTask()?.taskId)
                     },
                     onFloatingPipBoundsChanged = ::setFloatingPipBounds,
-                    onSecondarySwap = ::swapMainWithSecondary,
                 ).also { controlAreaPager = it }
             },
             width = geometry.screenWidth,
@@ -739,6 +744,8 @@ class WorkspaceWindowController(
                 is WorkspaceInternalDragController.Payload.Slot -> coordinator.onSlotDropped(target.index, payload.drag)
                 is WorkspaceInternalDragController.Payload.App -> coordinator.onIntentDropped(target.index, payload.intent)
                 is WorkspaceInternalDragController.Payload.RecentTask -> coordinator.onRecentTaskDropped(target.index, payload.task)
+                is WorkspaceInternalDragController.Payload.SecondaryTask ->
+                    coordinator.dropSecondaryTaskOnSlot(target.index, payload.displayId, payload.taskId)
             }
             WorkspaceInternalDragController.Target.Main -> when (payload) {
                 is WorkspaceInternalDragController.Payload.Slot -> coordinator.dropSlotIntoMain(payload.drag)
@@ -746,11 +753,14 @@ class WorkspaceWindowController(
                     autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch()).isSuccess
                 is WorkspaceInternalDragController.Payload.App -> coordinator.openInMain(payload.intent,
                     autoMinimizeCurrent = SystemUiRuntime.shouldAutoMinimizeMainOnTopAppSwitch()).isSuccess
+                is WorkspaceInternalDragController.Payload.SecondaryTask ->
+                    coordinator.swapMainAndSecondary(payload.displayId)
             }
             WorkspaceInternalDragController.Target.Secondary -> when (payload) {
                 is WorkspaceInternalDragController.Payload.App -> dropAppInSecondaryWindow(payload.intent)
                 is WorkspaceInternalDragController.Payload.RecentTask -> dropRecentTaskInSecondaryWindow(payload.task)
-                is WorkspaceInternalDragController.Payload.Slot -> false
+                is WorkspaceInternalDragController.Payload.Slot,
+                is WorkspaceInternalDragController.Payload.SecondaryTask -> false
             }
             WorkspaceInternalDragController.Target.Background ->
                 payload is WorkspaceInternalDragController.Payload.Slot && coordinator.dismissDraggedSlot(payload.drag)
@@ -1092,9 +1102,7 @@ class WorkspaceWindowController(
             WorkspaceLog.warn("secondary_window", "Could not park the previous secondary task", it)
         }
         controlAreaPager?.showSecondaryPage()
-        val launched = slot.launch(intent).isSuccess
-        refreshSecondarySwapButton()
-        return launched
+        return slot.launch(intent).isSuccess
     }
 
     /** Drop target for recent-task cards: move or restore the task onto the secondary display. */
@@ -1116,29 +1124,12 @@ class WorkspaceWindowController(
             WorkspaceLog.info("secondary_window", "Dropped recent task=${selected.taskId} display=$displayId")
         }.onFailure {
             WorkspaceLog.warn("secondary_window", "Could not drop task=${selected.taskId} into the secondary window", it)
-        }.isSuccess.also { refreshSecondarySwapButton() }
-    }
-
-    private fun swapMainWithSecondary() {
-        val displayId = secondarySlot?.displayId() ?: return
-        if (slotCoordinator?.swapMainAndSecondary(displayId) != true) {
-            WorkspaceLog.info("secondary_window", "Swap with the main window is unavailable")
-        }
-        refreshSecondarySwapButton()
-    }
-
-    private fun refreshSecondarySwapButton() {
-        val displayId = secondarySlot?.displayId()
-        controlAreaPager?.setSecondarySwapVisible(
-            workspaceVisible && !suspended && displayId != null &&
-                slotCoordinator?.canSwapWithSecondary(displayId) == true,
-        )
+        }.isSuccess
     }
 
     /** Park the secondary display's tasks onto the default display before releasing it. */
     private fun parkAndDeactivateSecondaryWindow() {
         val slot = secondarySlot ?: return
-        controlAreaPager?.setSecondarySwapVisible(false)
         val displayId = slot.displayId()
         if (displayId != null) {
             runCatching {

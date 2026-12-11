@@ -1,7 +1,6 @@
 package io.github.dryearth.Nanaya.workspace.systemserver
 
 import android.content.res.Configuration
-import io.github.dryearth.Nanaya.workspace.display.WORKSPACE_SLOT_COUNT
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.libxposed.api.XposedInterface
 
@@ -15,9 +14,6 @@ class SlotDisplayConfigurationHooker : XposedInterface.Hooker {
             val info = call(display, "getDisplayInfo") ?: return@runCatching
             val name = field(info, "name") as? String ?: return@runCatching
             if (!name.startsWith("NanayaWorkspace-slot-")) return@runCatching
-            // The secondary window is a fixed landscape canvas: portrait-locked
-            // apps must fill it instead of letterboxing.
-            if (name == "NanayaWorkspace-slot-$WORKSPACE_SLOT_COUNT") forceLandscape(display, name)
             val service = field(display, "mWmService") ?: error("Window manager unavailable")
             val root = field(service, "mRoot") ?: error("Display root unavailable")
             val physical = call(root, "getDefaultDisplay") ?: error("Default display unavailable")
@@ -38,22 +34,6 @@ class SlotDisplayConfigurationHooker : XposedInterface.Hooker {
             WorkspaceLog.warn("slot_display_config", "Display capability matching failed open", it)
         }
         return result
-    }
-
-    private fun forceLandscape(display: Any, name: String) {
-        runCatching {
-            val field = generateSequence(display.javaClass as Class<*>?) { it.superclass }
-                .flatMap { it.declaredFields.asSequence() }
-                .firstOrNull { it.name == "mIgnoreOrientationRequest" }
-                ?.apply { isAccessible = true }
-                ?: error("Orientation request field unavailable")
-            if (!field.getBoolean(display)) {
-                field.setBoolean(display, true)
-                WorkspaceLog.info("slot_display_config", "$name ignores orientation requests (forced landscape)")
-            }
-        }.onFailure {
-            WorkspaceLog.warn("slot_display_config", "Forced landscape failed open", it)
-        }
     }
 
     private fun field(target: Any, name: String): Any? =

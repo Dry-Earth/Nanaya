@@ -11,11 +11,13 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.dryearth.Nanaya.workspace.workspace.SidebarSide
+import kotlin.math.abs
 
 class TaskSwitcherView(
     context: Context,
@@ -38,6 +40,29 @@ class TaskSwitcherView(
 
     /** When set, every touch is handed to this forwarder instead of the slot gestures. */
     var touchForwarder: ((MotionEvent) -> Boolean)? = null
+
+    /** The secondary window forwards every touch; a long press takes the stream
+      * back and starts an internal drag that swaps with the drop target. */
+    var forwardLongPressDrag: ((TaskSwitcherView) -> Boolean)? = null
+    var forwardDragTouch: ((View, MotionEvent) -> Boolean)? = null
+    private var forwardDragActive = false
+    private var forwardLastEvent: MotionEvent? = null
+    private var forwardDownX = 0f
+    private var forwardDownY = 0f
+    private val forwardLongPress = Runnable {
+        if (busy || ownsDrag || forwardDragActive) return@Runnable
+        if (forwardLongPressDrag?.invoke(this) != true) return@Runnable
+        forwardDragActive = true
+        ownsDrag = true
+        // Release the app-side gesture before the stream changes purpose.
+        forwardLastEvent?.let { last ->
+            val cancel = MotionEvent.obtain(last)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            touchForwarder?.invoke(cancel)
+            cancel.recycle()
+        }
+        textureView.alpha = 0.55f
+    }
 
     private val statusView = TextView(context).apply {
         setTextColor(Color.WHITE)
@@ -98,7 +123,8 @@ class TaskSwitcherView(
             started
         }
         setOnTouchListener { view, event ->
-            touchForwarder?.let { return@setOnTouchListener it(event) }
+            val forwarder = touchForwarder
+            if (forwarder != null) return@setOnTouchListener handleForwardTouch(view, event, forwarder)
             if (listener?.onSlotDragTouch(view, event) == true) {
                 backgroundSwipe.cancel()
                 true
@@ -246,15 +272,45 @@ class TaskSwitcherView(
     override fun onDetachedFromWindow() {
         acceptsContentDrag = false
         backgroundSwipe.cancel()
+        removeCallbacks(forwardLongPress)
+        forwardLastEvent?.recycle()
+        forwardLastEvent = null
         finishDrag()
         super.onDetachedFromWindow()
     }
 
+    private fun handleForwardTouch(view: View, event: MotionEvent, forwarder: (MotionEvent) -> Boolean): Boolean {
+        if (forwardDragActive) return forwardDragTouch?.invoke(view, event) ?: false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                forwardDownX = event.x
+                forwardDownY = event.y
+                view.postDelayed(forwardLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val slop = ViewConfiguration.get(context).scaledTouchSlop
+                if (abs(event.x - forwardDownX) > slop || abs(event.y - forwardDownY) > slop) {
+                    view.removeCallbacks(forwardLongPress)
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                view.removeCallbacks(forwardLongPress)
+        }
+        forwardLastEvent?.recycle()
+        forwardLastEvent = MotionEvent.obtain(event)
+        return forwarder(event)
+    }
+
+    fun isForwardDragActive() = forwardDragActive
+
     private fun finishDrag() {
         if (!ownsDrag) return
         ownsDrag = false
+        forwardDragActive = false
+        forwardLastEvent?.recycle()
+        forwardLastEvent = null
         listener?.onSlotDragEnded()
-        if (!busy && currentState is SlotState.Occupied) textureView.alpha = 1f
+        if (autoRevealContent || (!busy && currentState is SlotState.Occupied)) textureView.alpha = 1f
     }
 
     private fun handleDrag(event: DragEvent): Boolean {

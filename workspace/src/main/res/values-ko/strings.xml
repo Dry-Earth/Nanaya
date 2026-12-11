@@ -21,7 +21,6 @@
     <string name="recent_query_failed">최근 앱 조회에 실패했습니다.</string>
     <string name="window_drop_background">놓아서 백그라운드로 이동</string>
     <string name="window_drop_secondary">놓아서 보조 창에서 열기</string>
-    <string name="window_swap_secondary">메인 창과 보조 창 맞바꾸기</string>
     <string name="apps_none_available">실행할 수 있는 앱이 없습니다</string>
     <string name="control_video_title">동영상</string>
     <string name="control_video_capture">여기에 동영상 표시</string>
