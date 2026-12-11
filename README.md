@@ -1,4 +1,4 @@
-# Nanaya Solid Butler
+# Nanaya 
 
 运行在 **LineageOS / Android 13+** 上的本地设备管家与 AI 悬浮助手。
 
