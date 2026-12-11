@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Region
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.dryearth.Nanaya.workspace.R
 import io.github.dryearth.Nanaya.workspace.config.AppLanguage
+import io.github.dryearth.Nanaya.workspace.display.TaskSwitcherView
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.dryearth.Nanaya.workspace.workspace.ControlAreaVideoState
 import io.github.dryearth.Nanaya.workspace.workspace.SelectedRecentTask
@@ -29,12 +31,13 @@ import kotlin.math.roundToInt
 internal class ControlAreaPager(
     context: Context,
     private val appStrip: AppStripView,
-    secondaryContent: View,
+    private val secondaryContent: View,
     onTaskClicked: (SelectedRecentTask) -> Unit,
     onTaskDragStarting: (View, SelectedRecentTask) -> Boolean,
     onTaskDragTouch: (View, MotionEvent) -> Boolean,
     excludedTaskIds: () -> Set<Int>,
     private val onFloatingPipBoundsChanged: (Rect?) -> Unit,
+    private val onSecondarySwap: () -> Unit,
 ) : FrameLayout(context), WorkspacePanelRotationContent {
     private val tasks = RecentTasksView(context, onTaskClicked, onTaskDragStarting,
         onTaskDragTouch, excludedTaskIds)
@@ -43,8 +46,26 @@ internal class ControlAreaPager(
         addView(tasks, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(appStrip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(STRIP_HEIGHT_DP.toFloat()).toInt()))
     }
+    private val secondarySwap = TextView(context).apply {
+        text = "⇄"
+        textSize = 17f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(158, 22, 40, 48))
+            setStroke(dp(1f).toInt().coerceAtLeast(1), Color.argb(76, 255, 255, 255))
+        }
+        contentDescription = AppLanguage.string(context, R.string.window_swap_secondary)
+        visibility = GONE
+        setOnClickListener { onSecondarySwap() }
+    }
     private val secondaryPage = FrameLayout(context).apply {
         addView(secondaryContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(secondarySwap, LayoutParams(dp(38f).toInt(), dp(38f).toInt(), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(8f).toInt()
+            marginEnd = dp(8f).toInt()
+        })
     }
     private val video = ControlAreaVideoView(
         context,
@@ -139,9 +160,25 @@ internal class ControlAreaPager(
 
     fun showSecondaryPage() = showPage(0)
 
-    fun setDismissTargetHighlighted(highlighted: Boolean) {
-        dismissHint.text = AppLanguage.string(context, R.string.window_drop_background)
-        dismissHint.visibility = if (highlighted) VISIBLE else GONE
+    /** Drop affordance for the control strip: the dismiss hint for slot drags, or
+      * the secondary-window hint/canvas highlight for app and recent-task drags. */
+    fun setDropTargetHighlighted(background: Boolean, secondary: Boolean) {
+        (secondaryContent as? TaskSwitcherView)?.setDropHighlighted(secondary && selectedPage == 0)
+        val label = when {
+            background -> R.string.window_drop_background
+            secondary && selectedPage != 0 -> R.string.window_drop_secondary
+            else -> null
+        }
+        if (label == null) {
+            dismissHint.visibility = GONE
+            return
+        }
+        dismissHint.text = AppLanguage.string(context, label)
+        dismissHint.visibility = VISIBLE
+    }
+
+    fun setSecondarySwapVisible(visible: Boolean) {
+        secondarySwap.visibility = if (visible) VISIBLE else GONE
     }
 
     private fun isInternalDragActive() = appStrip.isInternalAppDragActive() || tasks.isInternalDragActive()

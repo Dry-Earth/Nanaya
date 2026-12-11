@@ -20,6 +20,8 @@
     <string name="recent_launcher_unsupported">此桌面暫不支援讀取背景卡片</string>
     <string name="recent_query_failed">背景卡片查詢失敗</string>
     <string name="window_drop_background">放開以移至背景</string>
+    <string name="window_drop_secondary">放開以放入副視窗</string>
+    <string name="window_swap_secondary">交換主視窗和副視窗</string>
     <string name="apps_none_available">沒有可啟動的 App</string>
     <string name="control_video_title">影片</string>
     <string name="control_video_capture">在此顯示影片</string>

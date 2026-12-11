@@ -454,7 +454,19 @@ class SlotTaskCoordinator(
                 checkNotNull(taskRepository.findTask(retained.taskId)) { "Restored task is not yet available" }
             }
             check(live.userId == selected.userId && live.component.packageName == selected.component.packageName)
-            check(isExchangeableMainTask(live)) { "Recent task is no longer on the main display" }
+            if (live.displayId != Display.DEFAULT_DISPLAY && !live.vendorWindowed) {
+                // Bring a secondary-window task back onto the main display.
+                if (live.resizeMode != TASK_RESIZE_MODE_RESIZEABLE) {
+                    ActivityTaskManagerCompat.setTaskResizeable(
+                        live.taskId,
+                        TASK_RESIZE_MODE_RESIZEABLE,
+                    ).getOrThrow()
+                }
+                moveTaskToDisplayAndWait(live.taskId, Display.DEFAULT_DISPLAY)
+                restoreTaskLayout(live, defaultMainLayout(live.resizeMode), restoreResizeMode = false)
+            } else {
+                check(isExchangeableMainTask(live)) { "Recent task is no longer on the main display" }
+            }
             taskRepository.bringTaskToFront(live.taskId).getOrThrow()
             if (autoMinimizeCurrent && previous != null && previous.taskId != live.taskId &&
                 isExchangeableMainTask(previous)) {
@@ -734,6 +746,25 @@ class SlotTaskCoordinator(
                 swapSlots(sourceSlot, slotIndex)
                 return
             }
+            if (live.displayId != Display.DEFAULT_DISPLAY && !live.vendorWindowed) {
+                // The card belongs to the secondary window's display: adopt it directly.
+                val record = slotRecords[slotIndex]
+                val original = defaultMainLayout(live.resizeMode)
+                ActivityTaskManagerCompat.setTaskResizeable(
+                    live.taskId,
+                    TASK_RESIZE_MODE_RESIZEABLE,
+                ).getOrThrow()
+                moveTaskToDisplayAndWait(live.taskId, ready.displayId)
+                record.originalLayout = original
+                ensureSlotLayout(slotIndex, live, original)
+                record.retainedTaskId = live.taskId
+                setState(
+                    slotIndex,
+                    SlotState.Occupied(ready.displayId, live.taskId, live.component),
+                    "secondary display task moved into slot",
+                )
+                return
+            }
             check(isExchangeableMainTask(live)) {
                 "Selected task is no longer on the default display"
             }
@@ -867,6 +898,46 @@ class SlotTaskCoordinator(
         return runTransition("drag slot=${drag.slotIndex} to main", drag to null) {
             check(matchesDrag(drag) && taskRepository.foregroundTask()?.taskId == mainTaskId) { "Main task changed during drag" }
             swapWithMain(drag.slotIndex, slotRecords[drag.slotIndex].state as SlotState.Occupied)
+        }.isSuccess
+    }
+
+    /** The controller-owned secondary window can exchange tasks with the main window. */
+    fun canSwapWithSecondary(secondaryDisplayId: Int): Boolean {
+        ensureMainThread()
+        if (!active || suspended) return false
+        val tasks = taskRepository.runningTasks()
+        val secondaryTask = tasks.firstOrNull { it.displayId == secondaryDisplayId } ?: return false
+        val mainTask = tasks.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return false
+        return isExchangeableMainTask(mainTask) && mainTask.taskId != secondaryTask.taskId
+    }
+
+    fun swapMainAndSecondary(secondaryDisplayId: Int): Boolean {
+        ensureMainThread()
+        if (recentSelectionPending || activeDrag != null) return false
+        val tasks = taskRepository.runningTasks()
+        val secondaryTask = tasks.firstOrNull { it.displayId == secondaryDisplayId } ?: return false
+        val mainTask = tasks.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return false
+        if (!isExchangeableMainTask(mainTask) || mainTask.taskId == secondaryTask.taskId) return false
+        return runTransition("swap main=${mainTask.taskId} secondary=${secondaryTask.taskId}") {
+            check(taskRepository.foregroundTask()?.taskId == mainTask.taskId) { "Main task changed during swap" }
+            if (secondaryTask.resizeMode != TASK_RESIZE_MODE_RESIZEABLE) {
+                ActivityTaskManagerCompat.setTaskResizeable(
+                    secondaryTask.taskId,
+                    TASK_RESIZE_MODE_RESIZEABLE,
+                ).getOrThrow()
+            }
+            moveTaskToDisplayAndWait(secondaryTask.taskId, Display.DEFAULT_DISPLAY)
+            restoreTaskLayout(secondaryTask, defaultMainLayout(secondaryTask.resizeMode), restoreResizeMode = false)
+            taskRepository.bringTaskToFront(secondaryTask.taskId).getOrThrow()
+            if (mainTask.resizeMode != TASK_RESIZE_MODE_RESIZEABLE) {
+                ActivityTaskManagerCompat.setTaskResizeable(
+                    mainTask.taskId,
+                    TASK_RESIZE_MODE_RESIZEABLE,
+                ).getOrThrow()
+            }
+            moveTaskToDisplayAndWait(mainTask.taskId, secondaryDisplayId)
+            mainTaskPresenter.restoreForMove(mainTask.taskId).getOrThrow()
+            mainTaskPresenter.presentTask(secondaryTask.taskId, geometryProvider()).getOrThrow()
         }.isSuccess
     }
 

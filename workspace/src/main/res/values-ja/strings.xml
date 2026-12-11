@@ -20,6 +20,8 @@
     <string name="recent_launcher_unsupported">このランチャーは履歴カードの読み取りに対応していません。</string>
     <string name="recent_query_failed">履歴タスクの取得に失敗しました。</string>
     <string name="window_drop_background">指を離してバックグラウンドへ</string>
+    <string name="window_drop_secondary">指を離してサブウィンドウで開く</string>
+    <string name="window_swap_secondary">メインとサブウィンドウを入れ替え</string>
     <string name="apps_none_available">起動できるアプリがありません</string>
     <string name="control_video_title">動画</string>
     <string name="control_video_capture">ここに動画を表示</string>
