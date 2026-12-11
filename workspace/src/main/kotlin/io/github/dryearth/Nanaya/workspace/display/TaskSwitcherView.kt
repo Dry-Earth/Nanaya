@@ -61,7 +61,8 @@ class TaskSwitcherView(
             touchForwarder?.invoke(cancel)
             cancel.recycle()
         }
-        textureView.alpha = 0.55f
+        textureView.animate().cancel()
+        textureView.animate().alpha(0.55f).setDuration(120L).start()
     }
 
     private val statusView = TextView(context).apply {
@@ -310,6 +311,7 @@ class TaskSwitcherView(
         forwardLastEvent?.recycle()
         forwardLastEvent = null
         listener?.onSlotDragEnded()
+        textureView.animate().cancel()
         if (autoRevealContent || (!busy && currentState is SlotState.Occupied)) textureView.alpha = 1f
     }
 
