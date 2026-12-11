@@ -237,6 +237,30 @@ internal class ControlAreaPager(
                     cancelGesture()
                     consumesTaskGesture = true
                     taskGesture = TaskPageGesture(GestureFinger(event, 0), GestureFinger(event, 1))
+                } else if (event.pointerCount == 2 && selectedPage == 0) {
+                    // The app inside may need both fingers (pinch zoom): track the
+                    // pair but leave the stream alone until a sweep matches.
+                    taskGesture = TaskPageGesture(GestureFinger(event, 0), GestureFinger(event, 1))
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val gesture = taskGesture
+                if (gesture != null && !consumesTaskGesture && selectedPage == 0) {
+                    val distance = maxOf(dp(40f), touchSlop * 2f)
+                    val delta = gesture.horizontalPageDelta(event, distance)
+                    if (delta != null) {
+                        val cancel = MotionEvent.obtain(event)
+                        try {
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            super.dispatchTouchEvent(cancel)
+                        } finally {
+                            cancel.recycle()
+                        }
+                        consumesTaskGesture = true
+                        taskGesture = null
+                        showPage(selectedPage + delta)
+                        return true
+                    }
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -268,6 +292,9 @@ internal class ControlAreaPager(
 
     private fun tryStartPageDrag(event: MotionEvent): Boolean {
         if (isInternalDragActive()) return false
+        // The secondary window forwards single-finger swipes to its own app;
+        // only two-finger sweeps page away from it.
+        if (selectedPage == 0) return false
         if (event.actionMasked != MotionEvent.ACTION_MOVE || verticalGesture) return false
         val index = event.findPointerIndex(activePointerId)
         if (index < 0) return false
@@ -453,6 +480,15 @@ internal class ControlAreaPager(
     private data class TaskPageGesture(val first: GestureFinger, val second: GestureFinger) {
         fun matches(event: MotionEvent, distance: Float, horizontal: Boolean) =
             first.matches(event, distance, horizontal) && second.matches(event, distance, horizontal)
+
+        /** Page delta of a same-direction horizontal sweep: left advances. */
+        fun horizontalPageDelta(event: MotionEvent, distance: Float): Int? {
+            val a = first.horizontalTravel(event) ?: return null
+            val b = second.horizontalTravel(event) ?: return null
+            if ((a < 0f) != (b < 0f)) return null
+            if (abs(a) < distance || abs(b) < distance) return null
+            return if (a < 0f) 1 else -1
+        }
     }
 
     private class GestureFinger(event: MotionEvent, index: Int) {
@@ -468,6 +504,15 @@ internal class ControlAreaPager(
             val travel = if (horizontal) -dx else -dy
             val crossAxis = if (horizontal) dy else dx
             return travel >= distance && travel > abs(crossAxis) * 1.2f
+        }
+
+        /** Signed horizontal travel while the finger clearly travels sideways. */
+        fun horizontalTravel(event: MotionEvent): Float? {
+            val index = event.findPointerIndex(id)
+            if (index < 0) return null
+            val dx = event.getX(index) - x
+            val dy = event.getY(index) - y
+            return if (abs(dx) > abs(dy) * 1.2f) dx else null
         }
     }
 
