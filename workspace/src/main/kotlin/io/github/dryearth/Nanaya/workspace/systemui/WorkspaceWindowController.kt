@@ -133,6 +133,9 @@ class WorkspaceWindowController(
             record.view.alpha = 1f
             record.view.translationX = 0f
             record.view.translationY = 0f
+            // A suspend can interrupt a drop-target attention pulse mid-scale.
+            record.view.scaleX = 1f
+            record.view.scaleY = 1f
         }
         resumeContentAfterFrame()
         return geometry
@@ -740,9 +743,10 @@ class WorkspaceWindowController(
     }
 
     /** A fresh drop target snaps to attention: slots pop with a settle scale,
-      * the full-screen main highlight just fades in. */
+      * the full-screen main highlight just fades in. No blanket animate().cancel():
+      * the window entry/suspend animations own the alpha property and
+      * ViewPropertyAnimator already replaces conflicting scale runs. */
     private fun attentionPulse(view: android.view.View, scale: Boolean) {
-        view.animate().cancel()
         val animator = if (scale) {
             view.scaleX = 0.965f
             view.scaleY = 0.965f
