@@ -707,6 +707,7 @@ class WorkspaceWindowController(
                     internalDrag.start(source, WorkspaceInternalDragController.Payload.Slot(drag))
                 },
                 onInternalDragTouch = internalDrag::touch,
+                onCancelSwapPreview = { swapAnimator.cancel() },
             )
         }
     }
