@@ -26,6 +26,7 @@ internal class WorkspaceInternalDragController(
     private val context: Context,
     private val geometry: () -> WorkspaceGeometry,
     private val slots: () -> List<TaskSwitcherView>,
+    private val secondaryShown: () -> Boolean,
     private val onHover: (Target?) -> Unit,
     private val onDrop: (Payload, Target) -> Boolean,
     private val onFinished: () -> Unit,
@@ -34,6 +35,7 @@ internal class WorkspaceInternalDragController(
         data class App(val intent: Intent) : Payload
         data class RecentTask(val task: SelectedRecentTask) : Payload
         data class Slot(val drag: SlotTaskDrag) : Payload
+        data class SecondaryTask(val taskId: Int, val displayId: Int) : Payload
     }
     sealed interface Target {
         data class Slot(val index: Int) : Target
@@ -147,14 +149,18 @@ internal class WorkspaceInternalDragController(
         val bounds = Rect()
         slots().forEachIndexed { index, slot ->
             if (slot.getScreenVisibleRect(bounds) && bounds.contains(point.x.toInt(), point.y.toInt()) &&
-                (payload is Payload.Slot || slot.acceptsAppDrop())) return Target.Slot(index)
+                (payload is Payload.Slot || payload is Payload.SecondaryTask ||
+                    slot.acceptsAppDrop())) return Target.Slot(index)
         }
         val screen = geometry()
         val x = point.x.toInt()
         val y = point.y.toInt()
         if (x >= screen.controlLeft && x < screen.controlLeft + screen.controlWidth &&
             y >= screen.controlTop && y < screen.controlTop + screen.controlHeight) {
-            if (payload is Payload.Slot) return Target.Background
+            // While the secondary page is up the strip is the secondary window:
+            // slots are not dismissed there and its own task never re-drops.
+            if (payload is Payload.Slot) return if (secondaryShown()) null else Target.Background
+            if (payload is Payload.SecondaryTask) return null
             // Apps and recent tasks land in the secondary window. The strip also
             // hosts their drag sources, so releasing over the dragged view itself
             // stays a no-op.

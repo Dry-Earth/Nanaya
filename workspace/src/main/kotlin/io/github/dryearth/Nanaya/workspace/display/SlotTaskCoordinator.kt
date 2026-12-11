@@ -902,15 +902,6 @@ class SlotTaskCoordinator(
     }
 
     /** The controller-owned secondary window can exchange tasks with the main window. */
-    fun canSwapWithSecondary(secondaryDisplayId: Int): Boolean {
-        ensureMainThread()
-        if (!active || suspended) return false
-        val tasks = taskRepository.runningTasks()
-        val secondaryTask = tasks.firstOrNull { it.displayId == secondaryDisplayId } ?: return false
-        val mainTask = tasks.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return false
-        return isExchangeableMainTask(mainTask) && mainTask.taskId != secondaryTask.taskId
-    }
-
     fun swapMainAndSecondary(secondaryDisplayId: Int): Boolean {
         ensureMainThread()
         if (recentSelectionPending || activeDrag != null) return false
@@ -938,6 +929,42 @@ class SlotTaskCoordinator(
             moveTaskToDisplayAndWait(mainTask.taskId, secondaryDisplayId)
             mainTaskPresenter.restoreForMove(mainTask.taskId).getOrThrow()
             mainTaskPresenter.presentTask(secondaryTask.taskId, geometryProvider()).getOrThrow()
+        }.isSuccess
+    }
+
+    /** Long-press drag out of the secondary window: an occupied slot swaps its
+      * task with the dragged one; an empty slot simply adopts it. */
+    fun dropSecondaryTaskOnSlot(slotIndex: Int, secondaryDisplayId: Int, taskId: Int): Boolean {
+        ensureMainThread()
+        if (!validActiveSlot(slotIndex) || recentSelectionPending || activeDrag != null) return false
+        val targetState = slotRecords[slotIndex].state
+        val targetDisplay = slots[slotIndex].displayId() ?: return false
+        if (targetState !is SlotState.Ready && targetState !is SlotState.Occupied) return false
+        if (taskRepository.findTask(taskId)?.displayId != secondaryDisplayId) return false
+        return runTransition("drag secondary task=$taskId to slot=$slotIndex") {
+            check(slotRecords[slotIndex].state == targetState) { "Drag target changed" }
+            val task = checkNotNull(taskRepository.findTask(taskId)) { "Secondary task disappeared" }
+            check(task.displayId == secondaryDisplayId) { "Secondary task moved" }
+            (targetState as? SlotState.Occupied)?.let { occupied ->
+                val slotTask = checkNotNull(taskRepository.findTask(occupied.taskId)) { "Slot task disappeared" }
+                if (slotTask.resizeMode != TASK_RESIZE_MODE_RESIZEABLE) {
+                    ActivityTaskManagerCompat.setTaskResizeable(
+                        slotTask.taskId,
+                        TASK_RESIZE_MODE_RESIZEABLE,
+                    ).getOrThrow()
+                }
+                moveTaskToDisplayAndWait(slotTask.taskId, secondaryDisplayId)
+            }
+            if (task.resizeMode != TASK_RESIZE_MODE_RESIZEABLE) {
+                ActivityTaskManagerCompat.setTaskResizeable(taskId, TASK_RESIZE_MODE_RESIZEABLE).getOrThrow()
+            }
+            moveTaskToDisplayAndWait(taskId, targetDisplay)
+            val moved = checkNotNull(taskRepository.findTask(taskId))
+            val layout = defaultMainLayout(moved.resizeMode)
+            slotRecords[slotIndex].originalLayout = layout
+            ensureSlotLayout(slotIndex, moved, layout)
+            slotRecords[slotIndex].retainedTaskId = taskId
+            setState(slotIndex, SlotState.Occupied(targetDisplay, taskId, moved.component), "secondary task dropped")
         }.isSuccess
     }
 

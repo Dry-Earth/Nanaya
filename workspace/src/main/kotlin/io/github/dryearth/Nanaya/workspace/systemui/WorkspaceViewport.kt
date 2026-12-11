@@ -210,18 +210,12 @@ internal class WorkspaceViewport(
     }
 
     /** Bottom of the visible punch-hole circle, or the full status inset when the
-      * cutout spec is unavailable or implausible. */
+      * cutout bounds are unavailable or implausible. */
     private fun punchHoleBottom(cutout: DisplayCutout?, statusTop: Int): Int {
         if (cutout == null || statusTop < 2) return statusTop
-        val spec = runCatching {
-            val info = DisplayCutout::class.java.getDeclaredField("mCutoutPathParserInfo")
-                .apply { isAccessible = true }.get(cutout)
-            info.javaClass.getDeclaredField("cutoutSpec").apply { isAccessible = true }.get(info) as? String
-        }.getOrNull() ?: return statusTop
-        // "M cx,cy M x,y A rx,ry ...": the hole arc starts at its vertical centre.
-        val arc = Regex("M\\s*-?[\\d.]+[, ](-?[\\d.]+)\\s*A\\s*[\\d.]+[, ]([\\d.]+)").find(spec)
-            ?: return statusTop
-        val bottom = (arc.groupValues[1].toFloat() + arc.groupValues[2].toFloat()).roundToInt()
+        val rects = runCatching { cutout.boundingRects }.getOrNull().orEmpty()
+        val bottom = rects.maxOfOrNull { it.bottom } ?: statusTop
+        WorkspaceLog.info("workspace_viewport", "Punch-hole bottom=$bottom statusTop=$statusTop rects=$rects")
         return if (bottom in statusTop / 2..statusTop) bottom else statusTop
     }
 
@@ -248,9 +242,9 @@ internal class WorkspaceViewport(
 
     private companion object {
         const val MODE_KEY = "navigation_buttons_enabled"
-        // v3: the top reservation hugs the visible punch-hole, not the full inset.
-        const val BUTTONS_PREFIX = "buttons_v3:"
-        const val FULL_PREFIX = "full_v3:"
+        // v4: the top reservation hugs the visible punch-hole, not the full inset.
+        const val BUTTONS_PREFIX = "buttons_v4:"
+        const val FULL_PREFIX = "full_v4:"
         const val MAX_PROFILES = 16
     }
 }

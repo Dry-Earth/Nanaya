@@ -22,7 +22,6 @@
     <string name="recent_query_failed">Recent-task query failed.</string>
     <string name="window_drop_background">Release to move to background</string>
     <string name="window_drop_secondary">Release to open in the secondary window</string>
-    <string name="window_swap_secondary">Swap the main and secondary windows</string>
     <string name="apps_none_available">No apps available to launch</string>
     <string name="control_video_title">Video</string>
     <string name="control_video_capture">Show video here</string>

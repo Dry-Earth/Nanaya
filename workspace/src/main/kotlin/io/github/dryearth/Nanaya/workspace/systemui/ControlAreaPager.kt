@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Region
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -37,7 +36,6 @@ internal class ControlAreaPager(
     onTaskDragTouch: (View, MotionEvent) -> Boolean,
     excludedTaskIds: () -> Set<Int>,
     private val onFloatingPipBoundsChanged: (Rect?) -> Unit,
-    private val onSecondarySwap: () -> Unit,
 ) : FrameLayout(context), WorkspacePanelRotationContent {
     private val tasks = RecentTasksView(context, onTaskClicked, onTaskDragStarting,
         onTaskDragTouch, excludedTaskIds)
@@ -46,26 +44,8 @@ internal class ControlAreaPager(
         addView(tasks, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(appStrip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(STRIP_HEIGHT_DP.toFloat()).toInt()))
     }
-    private val secondarySwap = TextView(context).apply {
-        text = "⇄"
-        textSize = 17f
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.argb(158, 22, 40, 48))
-            setStroke(dp(1f).toInt().coerceAtLeast(1), Color.argb(76, 255, 255, 255))
-        }
-        contentDescription = AppLanguage.string(context, R.string.window_swap_secondary)
-        visibility = GONE
-        setOnClickListener { onSecondarySwap() }
-    }
     private val secondaryPage = FrameLayout(context).apply {
         addView(secondaryContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(secondarySwap, LayoutParams(dp(38f).toInt(), dp(38f).toInt(), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(8f).toInt()
-            marginEnd = dp(8f).toInt()
-        })
     }
     private val video = ControlAreaVideoView(
         context,
@@ -177,11 +157,10 @@ internal class ControlAreaPager(
         dismissHint.visibility = VISIBLE
     }
 
-    fun setSecondarySwapVisible(visible: Boolean) {
-        secondarySwap.visibility = if (visible) VISIBLE else GONE
-    }
+    fun isSecondaryPageSelected() = selectedPage == 0
 
-    private fun isInternalDragActive() = appStrip.isInternalAppDragActive() || tasks.isInternalDragActive()
+    private fun isInternalDragActive() = appStrip.isInternalAppDragActive() || tasks.isInternalDragActive() ||
+        (secondaryContent as? TaskSwitcherView)?.isForwardDragActive() == true
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
