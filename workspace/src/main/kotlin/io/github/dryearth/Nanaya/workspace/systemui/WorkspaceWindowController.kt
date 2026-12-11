@@ -735,7 +735,6 @@ class WorkspaceWindowController(
                 android.graphics.drawable.GradientDrawable().apply {
                     setColor(Color.argb(25, 62, 190, 198))
                     setStroke(dp(2).toInt(), Color.rgb(80, 216, 224))
-                    cornerRadius = dp(8)
                 }
             } else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         if (target == WorkspaceInternalDragController.Target.Main) {

@@ -1,6 +1,7 @@
 package io.github.dryearth.Nanaya.workspace.systemserver
 
 import android.graphics.Matrix
+import android.graphics.Region
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
@@ -26,6 +27,7 @@ internal object WorkspaceMainTaskInputHook {
         val wrapperHandle = field(wrapperClass, "mHandle")
         val wrapperChanged = field(wrapperClass, "mChanged")
         val handleTransform = field(handleClass, "transform")
+        val handleTouchableRegion = field(handleClass, "touchableRegion")
 
         module.hook(populate).intercept(object : XposedInterface.Hooker {
             override fun intercept(chain: XposedInterface.Chain): Any? {
@@ -55,6 +57,11 @@ internal object WorkspaceMainTaskInputHook {
                                 0f, 0f, 1f,
                             ),
                         )
+                    }
+                    if (geometry != null && call(task, "getActivityType") == 2) {
+                        // The desktop is hidden behind the workspace glass: make sure
+                        // taps in the empty main area cannot reach its invisible icons.
+                        (handleTouchableRegion.get(handle) as? Region)?.setEmpty()
                     }
                     // Guarantee the following setInputWindowInfoIfNeeded call submits it.
                     wrapperChanged.setBoolean(wrapper, true)

@@ -42,7 +42,7 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
     private val observationHandler by lazy { Handler(Looper.getMainLooper()) }
     private var workspaceObserver: ContentObserver? = null
     @Volatile private var workspaceActive: Boolean? = null
-    private var backdrop: SurfaceControl? = null
+    private var hiddenHomeSurface: SurfaceControl? = null
 
     override fun intercept(chain: XposedInterface.Chain): Any? {
         val result = chain.proceed()
@@ -56,11 +56,11 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
                 if (workspaceActive != false || taskLayers.isNotEmpty()) {
                     adjustDisplayLayers(display, transaction)
                 }
+                syncHomeVisibility(display, transaction)
             } finally {
                 // The host bridge must initialize and restore even with the workspace closed.
                 ControlAreaVideoController.prepare(display, transaction, this)
             }
-            updateBackdrop(display, transaction)
         }.onFailure {
             if (!reportedFailure) {
                 reportedFailure = true
@@ -68,6 +68,37 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
             }
         }
         return result
+    }
+
+    /**
+     * The workspace background is the wallpaper, never the desktop. WM would keep
+     * the launcher tied to display 0, so hide that task surface on every traversal
+     * (a Shell transition must not reveal it) and restore it once the workspace is
+     * gone. Hiding the task, not the wallpaper, also keeps the glass blur intact.
+     */
+    private fun syncHomeVisibility(display: Any, transaction: SurfaceControl.Transaction) {
+        // Gate on the panels themselves: a stale active key (SystemUI restart or a
+        // disabled module) must never leave the device with an invisible desktop.
+        val active = workspaceActive == true && findPanelAnchor(display) != null
+        if (!active) {
+            val previous = hiddenHomeSurface ?: return
+            hiddenHomeSurface = null
+            if (previous.isValid) transaction.setAlpha(previous, 1f)
+            return
+        }
+        val home = findHomeTaskSurface(display) ?: return
+        hiddenHomeSurface = home
+        transaction.setAlpha(home, 0f)
+    }
+
+    private fun findHomeTaskSurface(display: Any): SurfaceControl? {
+        var surface: SurfaceControl? = null
+        call(display, "forAllTasks", Consumer<Any> { task ->
+            if (surface == null && call(task, "getActivityType") == 2) {
+                surface = (call(task, "getSurfaceControl") as? SurfaceControl)?.takeIf { it.isValid }
+            }
+        }, true)
+        return surface
     }
 
     internal fun adjustDisplayLayers(
@@ -191,58 +222,6 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
         }
     }
 
-    /** One opaque dark layer just below the task area: a stable background for the
-      * glass panels that also hides the wallpaper/starting-window surfaces WMS
-      * lights up in the gap of every cross-display exchange. */
-    private fun updateBackdrop(display: Any, transaction: SurfaceControl.Transaction) {
-        if (workspaceActive != true) {
-            val existing = backdrop ?: return
-            // Keep the layer while the exit animation still shows workspace panels.
-            if (findPanelAnchor(display) != null) return
-            runCatching { call(transaction, "remove", existing) }
-            existing.release()
-            backdrop = null
-            WorkspaceLog.info("native_floating_layer", "Removed dark workspace backdrop")
-            return
-        }
-        val taskArea = call(display, "getDefaultTaskDisplayArea") ?: return
-        val taskSurface = call(taskArea, "getSurfaceControl") as? SurfaceControl ?: return
-        if (!taskSurface.isValid) return
-        var layer = backdrop?.takeIf { it.isValid }
-        if (layer == null) {
-            val parent = call(display, "getSurfaceControl") as? SurfaceControl ?: return
-            if (!parent.isValid) return
-            val bounds = call(display, "getBounds") as? Rect ?: return
-            // A square crop covers both rotations; the panel clips the rest.
-            val side = maxOf(bounds.width(), bounds.height())
-            val created = runCatching {
-                SurfaceControl.Builder().setName("NanayaWorkspaceBackdrop").setParent(parent)
-                    .also { call(it, "setColorLayer") }
-                    .build()
-            }.getOrNull() ?: return
-            runCatching {
-                call(transaction, "show", created)
-                call(transaction, "setColor", created, BACKDROP_COLOR)
-                cropBackdrop(transaction, created, Rect(0, 0, side, side))
-            }.onFailure {
-                created.release()
-                WorkspaceLog.warn("native_floating_layer", "Dark backdrop unavailable", it)
-                return
-            }
-            backdrop = created
-            layer = created
-            WorkspaceLog.info("native_floating_layer", "Installed dark workspace backdrop")
-        }
-        // Rebind every pass: WM reassigns display-area layers on rotation/config changes.
-        runCatching { setRelativeLayer.invoke(transaction, layer, taskSurface, -1) }
-    }
-
-    private fun cropBackdrop(transaction: SurfaceControl.Transaction, layer: SurfaceControl, crop: Rect) {
-        runCatching { call(transaction, "setCrop", layer, crop) }
-            .recoverCatching { call(transaction, "setWindowCrop", layer, crop) }
-            .getOrThrow()
-    }
-
     private fun startWorkspaceObservation(display: Any) {
         if (observationRequested.get()) return
         val service = field(display, "mWmService") ?: field(display, "mAtmService") ?: return
@@ -313,7 +292,5 @@ class NativeFloatingWindowLayerHooker : XposedInterface.Hooker {
 
     private companion object {
         val PANEL_TITLES = setOf("NanayaWorkspaceTopBar", "NanayaWorkspaceSidebar", "NanayaWorkspaceContentPanel")
-        // Near-black with a cool lift so glass edge highlights stay visible.
-        val BACKDROP_COLOR = floatArrayOf(0.05f, 0.05f, 0.058f)
     }
 }

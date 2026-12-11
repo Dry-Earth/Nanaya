@@ -264,7 +264,7 @@ internal class WorkspaceInternalDragController(
             val h = previewHeight * pop
             destination.set(point.x - w / 2, point.y - h / 2, point.x + w / 2, point.y + h / 2)
             if (bitmap != null && !bitmap.isRecycled) canvas.drawBitmap(bitmap, null, destination, paint)
-            else { paint.color = Color.argb(150, 40, 94, 114); canvas.drawRoundRect(destination, 16f, 16f, paint) }
+            else { paint.color = Color.argb(150, 40, 94, 114); canvas.drawRect(destination, paint) }
         }
     }
 }
