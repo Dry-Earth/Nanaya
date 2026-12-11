@@ -19,7 +19,7 @@ Nanaya 优先使用系统服务、公开 API 和系统自带命令完成设备�
 | **自动化** | 时间、低电量、充满、开始充电、锁屏、Wi-Fi 连接 / 断开等触发器；语音、通知、限充、限制应用、待机分组、亮度、响铃等动作 |
 | **LineageOS** | `lineagehealth` 充电控制、`lineagehardware` 硬件特性、`livedisplay` / `trust` / `profile` 服务探测；可作为系统数字助理 |
 | **无线 ADB** | 机内完成无线调试配对与连接，不依赖电脑；连接后作为 Shell 后端执行 `pm`、`appops`、`cmd`、`dumpsys` 等命令 |
-| **工作台** | 内置 Linbox / NeXtep 引擎：虚拟显示槽位、多窗口交换、顶栏/侧栏、最近任务、四指手势与监控区；需要 Root + LSPosed + Android 15 |
+| **工作台** | 需要 Root + LSPosed + Android 15 |
 | **外观** | 星夜动态星空、极简背景、自定义模糊背景、液态玻璃面板与弹窗、悬浮胶囊底栏、顶部内容折射过渡、AI 状态呼吸灯带、自定义图标别名 |
 
 ## AI 管家
