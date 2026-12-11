@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
+import android.view.DisplayCutout
 import android.view.WindowInsets
 import android.view.WindowManager
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
@@ -185,7 +186,11 @@ internal class WorkspaceViewport(
             val window = context.getSystemService(WindowManager::class.java).maximumWindowMetrics
             check(width > 1 && height > 1)
             val bars = window.windowInsets
-            val statusTop = bars.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+            // The status inset spans the whole punch-hole band, but the circle ends
+            // above its bottom edge; start the workspace flush with the visible hole
+            // instead of leaving an empty wallpaper strip under the icons.
+            val statusTop = punchHoleBottom(bars.displayCutout,
+                bars.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top)
             val navigation = if (navigationButtonsEnabled) {
                 val inset = bars.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
                 WorkspaceNavigationInsets(inset.left, maxOf(inset.top, statusTop),
@@ -202,6 +207,22 @@ internal class WorkspaceViewport(
             updateSnapshot(Snapshot(width, height,
                 metrics.density, WorkspaceNavigationInsets(), rotation), null)
         }
+    }
+
+    /** Bottom of the visible punch-hole circle, or the full status inset when the
+      * cutout spec is unavailable or implausible. */
+    private fun punchHoleBottom(cutout: DisplayCutout?, statusTop: Int): Int {
+        if (cutout == null || statusTop < 2) return statusTop
+        val spec = runCatching {
+            val info = DisplayCutout::class.java.getDeclaredField("mCutoutPathParserInfo")
+                .apply { isAccessible = true }.get(cutout)
+            info.javaClass.getDeclaredField("cutoutSpec").apply { isAccessible = true }.get(info) as? String
+        }.getOrNull() ?: return statusTop
+        // "M cx,cy M x,y A rx,ry ...": the hole arc starts at its vertical centre.
+        val arc = Regex("M\\s*-?[\\d.]+[, ](-?[\\d.]+)\\s*A\\s*[\\d.]+[, ]([\\d.]+)").find(spec)
+            ?: return statusTop
+        val bottom = (arc.groupValues[1].toFloat() + arc.groupValues[2].toFloat()).roundToInt()
+        return if (bottom in statusTop / 2..statusTop) bottom else statusTop
     }
 
     private fun updateSnapshot(snapshot: Snapshot, key: String?, saved: WorkspaceLayoutProfile? = null) {
@@ -227,9 +248,9 @@ internal class WorkspaceViewport(
 
     private companion object {
         const val MODE_KEY = "navigation_buttons_enabled"
-        // v2: gesture mode also reserves the real status bar inset on top.
-        const val BUTTONS_PREFIX = "buttons_v2:"
-        const val FULL_PREFIX = "full_v2:"
+        // v3: the top reservation hugs the visible punch-hole, not the full inset.
+        const val BUTTONS_PREFIX = "buttons_v3:"
+        const val FULL_PREFIX = "full_v3:"
         const val MAX_PROFILES = 16
     }
 }
