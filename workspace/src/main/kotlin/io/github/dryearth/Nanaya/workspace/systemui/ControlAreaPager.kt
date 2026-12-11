@@ -97,16 +97,11 @@ internal class ControlAreaPager(
         isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         fun pageParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        fun belowStatusParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            // The system status bar occupies the physical top band. Keep the native
-            // canvases below it instead of painting behind the clock and icons.
-            topMargin = dp(WorkspaceControlMetrics.STATUS_HEIGHT_DP.toFloat()).toInt()
-        }
-        addView(video, belowStatusParams())
+        addView(video, pageParams())
         // Keep ordinary controls after the SurfaceView hole during transparent-region gathering.
-        addView(secondaryPage, belowStatusParams())
+        addView(secondaryPage, pageParams())
         addView(tasksPage, pageParams())
-        addView(dismissHint, belowStatusParams())
+        addView(dismissHint, pageParams())
         // Keep the workspace boundary fixed as the pages slide.
         addView(boundaryDivider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1f).toInt().coerceAtLeast(1), Gravity.BOTTOM))
         updatePagePositions()
@@ -423,12 +418,8 @@ internal class ControlAreaPager(
     }
 
     private fun fillTouchRegion(region: Region) {
-        val status = dp(WorkspaceControlMetrics.STATUS_HEIGHT_DP.toFloat()).toInt().coerceIn(0, height)
-        if (landscape) {
-            // Keep the existing physical-top status band mapping after subtree rotation.
-            if (controlOnLeft) region.set(status, 0, height, width)
-            else region.set(0, 0, height - status, width)
-        } else region.set(0, status, width, height)
+        // The panel window already starts below the status bar; rotated subtrees swap axes.
+        if (landscape) region.set(0, 0, height, width) else region.set(0, 0, width, height)
         (rootView as? WorkspacePanelHost)?.subtractFloatingPip(region)
         runCatching { video.subtractNativeInputRegion(region) }.onFailure {
             video.setNativeInputAvailable(false)

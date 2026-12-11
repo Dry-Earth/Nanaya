@@ -114,9 +114,6 @@ data class WorkspaceGeometry(
         displayRotation != previous.displayRotation && this == previous.rotatedTo(displayRotation)
 
     companion object {
-        const val TOP_HEIGHT_FRACTION = 0.265f
-        const val SIDEBAR_WIDTH_FRACTION = 0.267f
-
         fun forDisplay(
             screenWidth: Int,
             screenHeight: Int,
@@ -147,7 +144,11 @@ data class WorkspaceGeometry(
             val count = WORKSPACE_SLOT_COUNT
             val contentLongSide = (count * (shortSide - gap).toDouble() * longSide / shortSide +
                 (count - 1) * gap) / (count + 1)
-            val controlThickness = (longSide - contentLongSide).roundToInt().coerceIn(1, longSide - 1)
+            // The secondary page shows a 16:9 canvas spanning the control strip.
+            // Reserve at least that thickness in portrait so it fills edge to edge.
+            val secondaryMinimum = if (landscape) 1 else (shortSide * 9f / 16f).roundToInt()
+            val controlThickness = (longSide - contentLongSide).roundToInt()
+                .coerceAtLeast(secondaryMinimum).coerceIn(1, longSide - 1)
             val mainShortSide = (shortSide.toDouble() * (longSide - controlThickness) / longSide)
                 .roundToInt().coerceIn(1, shortSide - 1)
             return WorkspaceGeometry(

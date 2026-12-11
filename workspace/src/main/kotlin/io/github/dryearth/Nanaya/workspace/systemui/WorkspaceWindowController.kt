@@ -33,7 +33,6 @@ import io.github.dryearth.Nanaya.workspace.task.TaskRepository
 import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
 import io.github.dryearth.Nanaya.workspace.workspace.SidebarSide
 import io.github.dryearth.Nanaya.workspace.workspace.SystemServerWorkspaceBridge
-import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceControlMetrics
 import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceGeometry
 import io.github.dryearth.Nanaya.workspace.workspace.WorkspaceTransitionSpec
 
@@ -1004,12 +1003,11 @@ class WorkspaceWindowController(
             context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
     }.getOrDefault(false)
 
-    /** Canvas matching the secondary page exactly (panel width below the status
-      * band) so landscape apps fill the window without letterboxing. */
+    /** Landscape 16:9 canvas spanning the control strip; the portrait geometry
+      * reserves at least this thickness, so the canvas fills it edge to edge. */
     private fun secondaryCanvas(geometry: WorkspaceGeometry): SlotGeometry {
         val width = minOf(geometry.screenWidth, geometry.screenHeight)
-        val status = dp(WorkspaceControlMetrics.STATUS_HEIGHT_DP).toInt()
-        val height = (geometry.topHeight - status).coerceAtLeast(1)
+        val height = width * 9 / 16
         return SlotGeometry(width, height, height * 160 / SECONDARY_CANVAS_HEIGHT_DP)
     }
 
