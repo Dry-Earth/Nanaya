@@ -107,6 +107,20 @@ internal fun WorkspaceInteractionSection(
                 valueRange = 80f..150f,
                 steps = 13,
             )
+            var bottomMargin by remember(state.islandBottomMarginTenths) {
+                mutableFloatStateOf(state.islandBottomMarginTenths / 10f)
+            }
+            Text("灵动岛底边距 ${"%.1f".format(bottomMargin)}dp", style = MaterialTheme.typography.bodySmall, color = Glass.Muted)
+            Slider(
+                value = bottomMargin,
+                onValueChange = { bottomMargin = it },
+                onValueChangeFinished = {
+                    settings.setIslandBottomMargin((bottomMargin * 10).toInt())
+                    onChanged()
+                },
+                valueRange = 2f..6f,
+                steps = 7,
+            )
             ActionButton("发送测试活动", modifier = Modifier.fillMaxWidth()) {
                 context.sendBroadcast(
                     Intent(IslandActivityContract.ACTION_PUBLISH)

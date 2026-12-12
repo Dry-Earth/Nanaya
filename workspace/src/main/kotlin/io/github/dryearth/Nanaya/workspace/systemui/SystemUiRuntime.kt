@@ -87,6 +87,7 @@ object SystemUiRuntime {
                 if (::islandController.isInitialized) {
                     islandController.setEnabled(workspaceConfig.islandEnabled)
                     islandController.setScale(workspaceConfig.islandScale)
+                    islandController.setBottomMargin(workspaceConfig.islandBottomMarginTenths)
                 }
             }
             WorkspaceLog.info(

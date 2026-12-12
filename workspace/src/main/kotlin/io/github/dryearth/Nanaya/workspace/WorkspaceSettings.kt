@@ -51,6 +51,8 @@ class WorkspaceSettings(context: Context) {
 
     fun setIslandScale(percent: Int) = repository.setIslandScale(percent)
 
+    fun setIslandBottomMargin(tenths: Int) = repository.setIslandBottomMargin(tenths)
+
     fun setIslandNotifyEnabled(enabled: Boolean) = repository.setIslandNotifyEnabled(enabled)
 
     fun setIslandNotifyNavigation(enabled: Boolean) = repository.setIslandNotifyNavigation(enabled)

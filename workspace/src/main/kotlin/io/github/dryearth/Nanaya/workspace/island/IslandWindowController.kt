@@ -31,6 +31,7 @@ internal class IslandWindowController(
     private var expanded = false
     private var animator: ValueAnimator? = null
     private var scale = 1f
+    private var bottomMarginTenths = 20
     private val hole = Rect()
 
     init {
@@ -78,6 +79,16 @@ internal class IslandWindowController(
         ) / 100f
         if (next == scale) return
         scale = next
+        if (attached) applyExpansion(if (expanded) 1f else 0f)
+    }
+
+    fun setBottomMargin(tenths: Int) {
+        val next = tenths.coerceIn(
+            io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract.MIN_ISLAND_BOTTOM_MARGIN_TENTHS,
+            io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract.MAX_ISLAND_BOTTOM_MARGIN_TENTHS,
+        )
+        if (next == bottomMarginTenths) return
+        bottomMarginTenths = next
         if (attached) applyExpansion(if (expanded) 1f else 0f)
     }
 
@@ -291,7 +302,8 @@ internal class IslandWindowController(
         return Rect(left, hole.top - top, left + hole.width(), hole.bottom - top)
     }
 
-    private fun topOffset(): Int = max(0, hole.bottom + dp(2f) - collapsedHeight())
+    private fun topOffset(): Int =
+        max(0, hole.bottom + dp(bottomMarginTenths / 10f) - collapsedHeight())
 
     private fun collapsedWidth(): Int =
         (((hole.width().coerceAtMost(dp(72f)) + dp(88f))) * scale).toInt()
