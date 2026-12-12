@@ -69,6 +69,17 @@ internal class IslandWindowController(
 
     fun isAttached(): Boolean = attached
 
+    fun dragTo(value: Float) {
+        animator?.cancel()
+        animator = null
+        applyExpansion(value.coerceIn(0f, 1f))
+    }
+
+    fun settle(expand: Boolean) {
+        expanded = expand
+        animateTo(if (expand) 1f else 0f)
+    }
+
     fun hide() {
         animator?.cancel()
         animator = null
@@ -241,7 +252,7 @@ internal class IslandWindowController(
 
     private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(88f)
 
-    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f)) + dp(1f)
+    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f)) + dp(4f)
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
