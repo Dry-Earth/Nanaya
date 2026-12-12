@@ -41,6 +41,10 @@ internal class IslandController(private val context: Context) {
             override fun onTap() = onUserTap()
             override fun onAction(action: IslandCapsuleView.Action) = onUserAction(action)
             override fun onSwipe(forward: Boolean) = switchMedia(forward)
+            override fun onDrag(fraction: Float, fromExpanded: Boolean) =
+                onUserDrag(fraction, fromExpanded)
+            override fun onDragEnd(fraction: Float, fromExpanded: Boolean) =
+                onUserDragEnd(fraction, fromExpanded)
         },
     )
 
@@ -470,6 +474,30 @@ internal class IslandController(private val context: Context) {
     private fun onUserTap() {
         if (!enabled) return
         window.toggle()
+        scheduleAutoCollapse()
+    }
+
+    private fun onUserDrag(fraction: Float, fromExpanded: Boolean) {
+        if (!enabled) return
+        if (fromExpanded && fraction >= 1f) return
+        window.dragTo(fraction)
+    }
+
+    private fun onUserDragEnd(fraction: Float, fromExpanded: Boolean) {
+        if (!enabled) return
+        if (fromExpanded) {
+            when {
+                fraction > 1.7f -> {
+                    val target = pick()?.contentIntent ?: currentMedia?.sessionActivity
+                    runCatching { target?.send() }
+                    window.collapse()
+                }
+                fraction < 0.55f -> window.settle(expand = false)
+                else -> window.settle(expand = true)
+            }
+        } else {
+            window.settle(expand = fraction > 0.45f)
+        }
         scheduleAutoCollapse()
     }
 

@@ -44,6 +44,8 @@ internal class IslandCapsuleView(
         fun onTap()
         fun onAction(action: Action)
         fun onSwipe(forward: Boolean)
+        fun onDrag(fraction: Float, fromExpanded: Boolean)
+        fun onDragEnd(fraction: Float, fromExpanded: Boolean)
     }
 
     private val density = resources.displayMetrics.density
@@ -55,6 +57,9 @@ internal class IslandCapsuleView(
     }
 
     private var expansion = 0f
+    private var dragDy = 0f
+    private var dragFromExpanded = false
+    private var dragging = false
 
     private val collapsedRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -150,6 +155,19 @@ internal class IslandCapsuleView(
             }
             return false
         }
+
+        override fun onScroll(
+            first: MotionEvent?,
+            current: MotionEvent,
+            distanceX: Float,
+            distanceY: Float,
+        ): Boolean {
+            if (abs(distanceX) > abs(distanceY)) return false
+            dragDy += distanceY
+            dragging = true
+            callbacks.onDrag(dragFraction(), dragFromExpanded)
+            return true
+        }
     })
 
     init {
@@ -205,7 +223,27 @@ internal class IslandCapsuleView(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
-        setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragDy = 0f
+                    dragging = false
+                    dragFromExpanded = expansion > 0.5f
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        dragging = false
+                        callbacks.onDragEnd(dragFraction(), dragFromExpanded)
+                    }
+                }
+            }
+            gestures.onTouchEvent(event)
+        }
+    }
+
+    private fun dragFraction(): Float {
+        val gap = dp(if (dragFromExpanded) 60f else 80f).toFloat()
+        return (if (dragFromExpanded) 1f else 0f) + dragDy / gap
     }
 
     /** Top edge of the camera hole inside this view; expanded content starts below it. */
