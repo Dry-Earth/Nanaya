@@ -1,6 +1,7 @@
 package io.github.dryearth.Nanaya.workspace.systemui
 
 import android.annotation.SuppressLint
+import android.app.Application
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -186,6 +187,7 @@ object SystemUiRuntime {
     }
 
     fun initialize(context: Context) {
+        if (Application.getProcessName() != TriggerBroadcastContract.SYSTEM_UI_PACKAGE) return
         if (!initialized.compareAndSet(false, true)) return
         try {
             applicationContext = context.applicationContext ?: context
