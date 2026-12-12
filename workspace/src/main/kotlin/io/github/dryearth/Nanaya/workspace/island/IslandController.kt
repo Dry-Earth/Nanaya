@@ -118,6 +118,12 @@ internal class IslandController(private val context: Context) {
         syncBubble(orderedItems())
     }
 
+    fun setBottomMargin(tenths: Int) {
+        window.setBottomMargin(tenths)
+        render()
+        syncBubble(orderedItems())
+    }
+
     private fun registerSources() {
         runCatching {
             val manager = context.getSystemService(MediaSessionManager::class.java)
@@ -306,6 +312,7 @@ internal class IslandController(private val context: Context) {
             media = IslandMedia(playing, position, duration),
             sessionIndex = mediaIndex,
             sessionCount = mediaControllers.size,
+            sourceLabel = labelOf(controller.packageName),
         )
         render()
     }
@@ -444,6 +451,7 @@ internal class IslandController(private val context: Context) {
             art = art,
             accent = intent.getIntExtra(IslandActivityContract.EXTRA_ACCENT, 0),
             contentIntent = contentIntent,
+            sourceLabel = labelOf(pkg),
             expiresAt = SystemClock.elapsedRealtime() + ttl,
         )
     }
@@ -527,6 +535,7 @@ internal class IslandController(private val context: Context) {
             priority = rank,
             chronometerBase = base,
             chronometerCountDown = countDown,
+            sourceLabel = labelOf(pkg),
             expiresAt = if (ongoing) 0L else SystemClock.elapsedRealtime() + 10_000L,
         )
     }
@@ -687,12 +696,12 @@ internal class IslandController(private val context: Context) {
         if (!enabled) return
         if (fromExpanded) {
             when {
-                fraction > 1.7f -> {
+                fraction > 1.5f -> {
                     val target = pick()?.contentIntent ?: currentMedia?.sessionActivity
                     runCatching { target?.send() }
                     window.collapse()
                 }
-                fraction < 0.55f -> window.settle(expand = false)
+                fraction < 0.65f -> window.settle(expand = false)
                 else -> window.settle(expand = true)
             }
         } else {

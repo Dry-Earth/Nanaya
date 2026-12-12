@@ -309,12 +309,14 @@ internal class IslandCapsuleView(
         diagnosticsView.text = buildString {
             append("来源 · ")
             append(
-                when (item.kind) {
-                    IslandKind.MEDIA -> "媒体"
-                    IslandKind.CHARGING -> "充电"
-                    IslandKind.ALARM -> "闹钟"
-                    IslandKind.ACTIVITY -> "第三方活动"
-                    IslandKind.NOTIFICATION -> "通知"
+                item.sourceLabel.ifBlank {
+                    when (item.kind) {
+                        IslandKind.MEDIA -> "媒体"
+                        IslandKind.CHARGING -> "充电"
+                        IslandKind.ALARM -> "闹钟"
+                        IslandKind.ACTIVITY -> "第三方活动"
+                        IslandKind.NOTIFICATION -> "通知"
+                    }
                 },
             )
             if (item.kind == IslandKind.MEDIA && item.sessionCount > 1) {

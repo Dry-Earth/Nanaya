@@ -21,6 +21,7 @@ class SettingsRepository(private val context: Context) {
         val returnAfterSharingEnabled: Boolean = WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
         val islandEnabled: Boolean = true,
         val islandScale: Int = 100,
+        val islandBottomMarginTenths: Int = 20,
         val islandNotifyEnabled: Boolean = true,
         val islandNotifyNavigation: Boolean = true,
         val islandNotifyProgress: Boolean = true,
@@ -53,6 +54,10 @@ class SettingsRepository(private val context: Context) {
         islandEnabled = preferences.getBoolean(KEY_ISLAND_ENABLED, true),
         islandScale = preferences.getInt(KEY_ISLAND_SCALE, 100)
             .coerceIn(WorkspaceConfigContract.MIN_ISLAND_SCALE, WorkspaceConfigContract.MAX_ISLAND_SCALE),
+        islandBottomMarginTenths = preferences.getInt(KEY_ISLAND_BOTTOM_MARGIN, 20).coerceIn(
+            WorkspaceConfigContract.MIN_ISLAND_BOTTOM_MARGIN_TENTHS,
+            WorkspaceConfigContract.MAX_ISLAND_BOTTOM_MARGIN_TENTHS,
+        ),
         islandNotifyEnabled = preferences.getBoolean(KEY_ISLAND_NOTIFY_ENABLED, true),
         islandNotifyNavigation = preferences.getBoolean(KEY_ISLAND_NOTIFY_NAVIGATION, true),
         islandNotifyProgress = preferences.getBoolean(KEY_ISLAND_NOTIFY_PROGRESS, true),
@@ -128,6 +133,14 @@ class SettingsRepository(private val context: Context) {
         notifyTopContentChanged()
     }
 
+    fun setIslandBottomMargin(tenths: Int) {
+        preferences.edit().putInt(KEY_ISLAND_BOTTOM_MARGIN, tenths.coerceIn(
+            WorkspaceConfigContract.MIN_ISLAND_BOTTOM_MARGIN_TENTHS,
+            WorkspaceConfigContract.MAX_ISLAND_BOTTOM_MARGIN_TENTHS,
+        )).apply()
+        notifyTopContentChanged()
+    }
+
     fun setIslandNotifyNavigation(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_NAVIGATION, enabled).apply()
     }
@@ -181,6 +194,7 @@ class SettingsRepository(private val context: Context) {
         const val KEY_RETURN_AFTER_SHARING_ENABLED = "return_after_sharing_enabled"
         const val KEY_ISLAND_ENABLED = "island_enabled"
         const val KEY_ISLAND_SCALE = "island_scale"
+        const val KEY_ISLAND_BOTTOM_MARGIN = "island_bottom_margin_tenths"
         const val KEY_ISLAND_NOTIFY_ENABLED = "island_notify_enabled"
         const val KEY_ISLAND_NOTIFY_NAVIGATION = "island_notify_navigation"
         const val KEY_ISLAND_NOTIFY_PROGRESS = "island_notify_progress"

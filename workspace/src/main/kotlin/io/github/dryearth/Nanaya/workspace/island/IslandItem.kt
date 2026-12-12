@@ -26,6 +26,7 @@ internal data class IslandItem(
     /** 1-based position in the media session list, 0 when the source is not media. */
     val sessionIndex: Int = 0,
     val sessionCount: Int = 0,
+    val sourceLabel: String = "",
     /** Lower wins; only notification items use this. */
     val priority: Int = Int.MAX_VALUE,
     val chronometerBase: Long = 0L,

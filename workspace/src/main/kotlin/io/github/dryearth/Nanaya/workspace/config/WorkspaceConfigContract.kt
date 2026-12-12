@@ -31,6 +31,7 @@ data class WorkspaceTopConfig(
     val returnAfterSharingEnabled: Boolean = WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
     val islandEnabled: Boolean = true,
     val islandScale: Int = 100,
+    val islandBottomMarginTenths: Int = 20,
 )
 
 object WorkspaceConfigContract {
@@ -53,8 +54,11 @@ object WorkspaceConfigContract {
     const val EXTRA_SWAP_ANIMATION_DURATION_MS = "io.github.dryearth.Nanaya.workspace.extra.SWAP_ANIMATION_DURATION_MS"
     const val EXTRA_ISLAND_ENABLED = "io.github.dryearth.Nanaya.workspace.extra.ISLAND_ENABLED"
     const val EXTRA_ISLAND_SCALE = "io.github.dryearth.Nanaya.workspace.extra.ISLAND_SCALE"
+    const val EXTRA_ISLAND_BOTTOM_MARGIN = "io.github.dryearth.Nanaya.workspace.extra.ISLAND_BOTTOM_MARGIN"
     const val MIN_ISLAND_SCALE = 80
     const val MAX_ISLAND_SCALE = 150
+    const val MIN_ISLAND_BOTTOM_MARGIN_TENTHS = 20
+    const val MAX_ISLAND_BOTTOM_MARGIN_TENTHS = 60
     const val EXTRA_LANGUAGE_TAG = "io.github.dryearth.Nanaya.workspace.extra.LANGUAGE_TAG"
     const val MIN_SWAP_ANIMATION_DURATION_MS = 100
     const val MAX_SWAP_ANIMATION_DURATION_MS = 1_000
@@ -102,6 +106,7 @@ class WorkspaceConfigReceiver : BroadcastReceiver() {
                 putInt(WorkspaceConfigContract.EXTRA_SWAP_ANIMATION_DURATION_MS, settings.swapAnimationDurationMs)
                 putBoolean(WorkspaceConfigContract.EXTRA_ISLAND_ENABLED, settings.islandEnabled)
                 putInt(WorkspaceConfigContract.EXTRA_ISLAND_SCALE, settings.islandScale)
+                putInt(WorkspaceConfigContract.EXTRA_ISLAND_BOTTOM_MARGIN, settings.islandBottomMarginTenths)
                 putString(WorkspaceConfigContract.EXTRA_LANGUAGE_TAG, AppLanguage.selectedTag(context))
                 putStringArrayList(
                     WorkspaceConfigContract.EXTRA_APPS,
@@ -250,6 +255,13 @@ object WorkspaceConfigClient {
             islandEnabled = extras.getBoolean(WorkspaceConfigContract.EXTRA_ISLAND_ENABLED, true),
             islandScale = extras.getInt(WorkspaceConfigContract.EXTRA_ISLAND_SCALE, 100)
                 .coerceIn(WorkspaceConfigContract.MIN_ISLAND_SCALE, WorkspaceConfigContract.MAX_ISLAND_SCALE),
+            islandBottomMarginTenths = extras.getInt(
+                WorkspaceConfigContract.EXTRA_ISLAND_BOTTOM_MARGIN,
+                WorkspaceConfigContract.MIN_ISLAND_BOTTOM_MARGIN_TENTHS,
+            ).coerceIn(
+                WorkspaceConfigContract.MIN_ISLAND_BOTTOM_MARGIN_TENTHS,
+                WorkspaceConfigContract.MAX_ISLAND_BOTTOM_MARGIN_TENTHS,
+            ),
         )
     }
 
