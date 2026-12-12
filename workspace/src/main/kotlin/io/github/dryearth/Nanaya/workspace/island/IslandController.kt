@@ -500,8 +500,14 @@ internal class IslandController(private val context: Context) {
                 window.collapse()
             }
             IslandCapsuleView.Action.CLOSE -> {
-                window.collapse()
-                if (pick()?.kind != IslandKind.MEDIA) {
+                val item = pick()
+                if (item?.kind == IslandKind.MEDIA) {
+                    currentMedia?.let { controller ->
+                        runCatching { controller.transportControls?.stop() }
+                        removeMedia(controller)
+                    }
+                } else {
+                    window.collapse()
                     activity = null
                     charging = null
                     render()

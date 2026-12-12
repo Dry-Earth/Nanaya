@@ -103,18 +103,11 @@ internal class IslandCapsuleView(
     }
     private val controls = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
     }
     private val previousButton = iconButton(IconView.Kind.PREV) { callbacks.onAction(Action.PREV) }
     private val playButton = iconButton(IconView.Kind.PLAY) { callbacks.onAction(Action.TOGGLE) }
     private val nextButton = iconButton(IconView.Kind.NEXT) { callbacks.onAction(Action.NEXT) }
-    private val openButton = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setTextColor(0xFFAFC6FF.toInt())
-        setPadding(dp(10f), dp(6f), 0, dp(6f))
-        text = "打开"
-        setOnClickListener { callbacks.onAction(Action.OPEN) }
-    }
     private val closeButton = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTextColor(0x99FFFFFF.toInt())
@@ -134,7 +127,7 @@ internal class IslandCapsuleView(
         override fun onDown(e: MotionEvent): Boolean = true
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            callbacks.onTap()
+            if (expansion > 0.5f) callbacks.onAction(Action.OPEN) else callbacks.onTap()
             return true
         }
 
@@ -200,9 +193,6 @@ internal class IslandCapsuleView(
                 addView(previousButton, LinearLayout.LayoutParams(dp(36f), dp(36f)))
                 addView(playButton, LinearLayout.LayoutParams(dp(36f), dp(36f)))
                 addView(nextButton, LinearLayout.LayoutParams(dp(36f), dp(36f)))
-                addView(openButton, LinearLayout.LayoutParams(0, dp(36f), 1f).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                })
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40f)).apply {
                 topMargin = dp(2f)
@@ -301,16 +291,7 @@ internal class IslandCapsuleView(
         nextButton.visibility = if (media != null) View.VISIBLE else View.GONE
         playButton.visibility = if (media != null) View.VISIBLE else View.GONE
         playButton.kind = if (media?.playing == true) IconView.Kind.PAUSE else IconView.Kind.PLAY
-        openButton.visibility = if (media != null || item.contentIntent != null) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        controls.visibility = if (media != null || item.contentIntent != null) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
+        controls.visibility = if (media != null) View.VISIBLE else View.GONE
     }
 
     fun updateProgress(progress: Int) {
