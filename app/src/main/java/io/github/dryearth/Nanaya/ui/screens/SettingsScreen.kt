@@ -93,7 +93,6 @@ fun SettingsScreen(
     onOpenAutomation: () -> Unit,
     onOpenLineage: () -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenWorkspace: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -190,21 +189,6 @@ fun SettingsScreen(
                     Text("接口与硬件清单", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
                     Text(
                         "lineagehealth / lineagehardware 与 SoC、GPU、NPU、内存等检测结果",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Glass.Muted,
-                    )
-                }
-                Text("›", style = MaterialTheme.typography.headlineMedium, color = Glass.Faint)
-            }
-        }
-
-        SectionHeader("工作台", "Linbox 多窗口引擎 · 需要 Root + LSPosed")
-        GlassPanel(onClick = onOpenWorkspace) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("多窗口工作台", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
-                    Text(
-                        "虚拟屏槽位、顶栏/侧栏、最近任务、双指捏合手势与窗口交换动画",
                         style = MaterialTheme.typography.bodySmall,
                         color = Glass.Muted,
                     )

@@ -132,6 +132,7 @@ import io.github.dryearth.Nanaya.ui.screens.RulesScreen
 import io.github.dryearth.Nanaya.ui.screens.WakeupScreen
 import io.github.dryearth.Nanaya.ui.screens.SpecialPermissionsScreen
 import io.github.dryearth.Nanaya.ui.screens.HomeScreen
+import io.github.dryearth.Nanaya.ui.screens.IslandScreen
 import io.github.dryearth.Nanaya.ui.screens.ToolsScreen
 import io.github.dryearth.Nanaya.ui.screens.RemoteAdbScreen
 import io.github.dryearth.Nanaya.ui.screens.AdbConsoleScreen
@@ -340,6 +341,8 @@ fun ButlerApp(
             Box(Modifier.weight(1f)) {
                 if (sub == "workspace") {
                     WorkspaceScreen(onBack = { closeSub() })
+                } else if (sub == "island") {
+                    IslandScreen(onBack = { closeSub() })
                 } else if (sub == "remoteadb") {
                     RemoteAdbScreen(onBack = { closeSub() })
                 } else if (sub == "usbotg") {
@@ -407,6 +410,8 @@ fun ButlerApp(
                             )
                             "tools" -> ToolsScreen(
                                 onBack = { tab = "home" },
+                                onOpenWorkspace = { sub = "workspace" },
+                                onOpenIsland = { sub = "island" },
                                 onOpenRemote = { sub = "remoteadb" },
                                 onOpenLocal = { sub = "adbconsole" },
                                 onOpenUsb = { sub = "usbotg" },
@@ -496,7 +501,6 @@ fun ButlerApp(
                 onOpenAutomation = { settings = false; sub = "automation"; backTarget = "settings" },
                 onOpenLineage = { settings = false; chat = false; sub = "lineage"; backTarget = "settings" },
                 onOpenNotifications = { settings = false; chat = false; sub = "notifications"; backTarget = "settings" },
-                onOpenWorkspace = { settings = false; sub = "workspace"; backTarget = "settings" },
             )
         }
     }
