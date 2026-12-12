@@ -41,7 +41,7 @@ internal class IslandController(private val context: Context) {
         object : IslandCapsuleView.IslandCallbacks {
             override fun onTap() = onUserTap()
             override fun onAction(action: IslandCapsuleView.Action) = onUserAction(action)
-            override fun onSwipe(forward: Boolean) = switchMedia(forward)
+            override fun onSwipe(forward: Boolean) = onHorizontalSwipe(forward)
             override fun onDrag(fraction: Float, fromExpanded: Boolean) =
                 onUserDrag(fraction, fromExpanded)
             override fun onDragEnd(fraction: Float, fromExpanded: Boolean) =
@@ -64,6 +64,7 @@ internal class IslandController(private val context: Context) {
     private var bubbleItem: IslandItem? = null
     private var bubbleKey: String? = null
     private var swapKey: String? = null
+    private var notificationKey: String? = null
 
     private val mediaControllers = mutableListOf<MediaController>()
     private val mediaCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
@@ -331,7 +332,7 @@ internal class IslandController(private val context: Context) {
         val progress = ((position * 100) / duration).toInt().coerceIn(0, 100)
         if (progress != item.progress) {
             mediaItem = item.copy(progress = progress, media = item.media?.copy(positionMs = position))
-            window.updateProgress(progress)
+            window.updateProgress(progress, position, duration)
         }
     }
 
@@ -581,33 +582,79 @@ internal class IslandController(private val context: Context) {
         val now = SystemClock.elapsedRealtime()
         fun live(item: IslandItem?): Boolean =
             item != null && (item.expiresAt == 0L || item.expiresAt > now)
-        val liveNotifications = notifications.values.filter { live(it) }
-        val promoted = liveNotifications
-            .filter { it.priority == IslandNotificationContract.RANK_PROMOTED }
-            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        val navigation = liveNotifications
-            .filter { it.priority == IslandNotificationContract.RANK_NAVIGATION }
-            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        val secondaryNotification = liveNotifications
-            .filter { it.priority > IslandNotificationContract.RANK_NAVIGATION }
-            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        val base = listOfNotNull(
-            activity,
-            promoted,
-            navigation,
-            mediaItem,
-            secondaryNotification,
-            charging,
-            alarm,
-        ).filter { live(it) }
-        val pinned = swapKey
-        if (pinned == null) return base
-        val index = base.indexOfFirst { it.key == pinned }
+        val sortedNotes = notifications.values.filter { live(it) }
+            .sortedWith(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
+        val pinned = notificationKey
+        val orderedNotes = if (pinned != null) {
+            val index = sortedNotes.indexOfFirst { it.key == pinned }
+            if (index < 0) {
+                notificationKey = null
+                sortedNotes
+            } else {
+                listOf(sortedNotes[index]) + sortedNotes.filterIndexed { i, _ -> i != index }
+            }
+        } else {
+            sortedNotes
+        }
+        val highSorted = sortedNotes.filter {
+            it.priority <= IslandNotificationContract.RANK_NAVIGATION
+        }
+        val lowSorted = sortedNotes.filter {
+            it.priority > IslandNotificationContract.RANK_NAVIGATION
+        }
+        val highItem = orderedNotes.firstOrNull {
+            it.priority <= IslandNotificationContract.RANK_NAVIGATION
+        }
+        val lowItem = orderedNotes.firstOrNull {
+            it.priority > IslandNotificationContract.RANK_NAVIGATION
+        }
+        val high = highItem?.let { item ->
+            item.copy(
+                sessionIndex = highSorted.indexOfFirst { it.key == item.key }.coerceAtLeast(0),
+                sessionCount = highSorted.size,
+            )
+        }
+        val low = lowItem?.let { item ->
+            item.copy(
+                sessionIndex = lowSorted.indexOfFirst { it.key == item.key }.coerceAtLeast(0),
+                sessionCount = lowSorted.size,
+            )
+        }
+        val base = listOfNotNull(activity, high, mediaItem, low, charging, alarm).filter { live(it) }
+        val swapPinned = swapKey
+        if (swapPinned == null) return base
+        val index = base.indexOfFirst { it.key == swapPinned }
         if (index < 0) {
             swapKey = null
             return base
         }
-        return listOf(base[index]) + base.filterIndexed { index2, _ -> index2 != index }
+        return listOf(base[index]) + base.filterIndexed { i, _ -> i != index }
+    }
+
+    private fun onHorizontalSwipe(forward: Boolean) {
+        val items = orderedItems()
+        val primary = items.firstOrNull()
+        if (primary?.kind == IslandKind.NOTIFICATION) {
+            val now = SystemClock.elapsedRealtime()
+            val pool = notifications.values
+                .filter { it.expiresAt == 0L || it.expiresAt > now }
+                .filter {
+                    if (primary.priority <= IslandNotificationContract.RANK_NAVIGATION) {
+                        it.priority <= IslandNotificationContract.RANK_NAVIGATION
+                    } else {
+                        it.priority > IslandNotificationContract.RANK_NAVIGATION
+                    }
+                }
+                .sortedWith(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
+            if (pool.size > 1) {
+                val index = pool.indexOfFirst { it.key == primary.key }.coerceAtLeast(0)
+                val step = if (forward) 1 else pool.size - 1
+                notificationKey = pool[(index + step) % pool.size].key
+                render()
+            }
+            return
+        }
+        switchMedia(forward)
     }
 
     private fun pick(): IslandItem? = orderedItems().firstOrNull()
