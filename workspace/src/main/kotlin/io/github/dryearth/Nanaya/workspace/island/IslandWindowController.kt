@@ -70,6 +70,14 @@ internal class IslandWindowController(
 
     fun isAttached(): Boolean = attached
 
+    fun capsuleLeft(): Int = hole.centerX() - collapsedWidth() / 2
+
+    fun capsuleTop(): Int = topOffset()
+
+    fun capsuleSize(): Int = collapsedHeight()
+
+    fun expansion(): Float = lastApplied
+
     fun dragTo(value: Float) {
         animator?.cancel()
         animator = null
