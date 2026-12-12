@@ -29,11 +29,9 @@ internal class IslandWindowController(
     private var current: IslandItem? = null
     private var expanded = false
     private var animator: ValueAnimator? = null
-    private var blurActive = false
     private val hole = Rect()
 
     init {
-        view.setBlurActive(false)
         refreshHole()
     }
 
@@ -108,11 +106,6 @@ internal class IslandWindowController(
             return
         }
         view.visibility = View.VISIBLE
-        view.setBlurActive(false)
-        blurActive = runCatching {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.isCrossWindowBlurEnabled
-        }.getOrDefault(false)
-        view.setBlurActive(blurActive)
         val layout = WindowManager.LayoutParams().apply {
             width = collapsedWidth()
             height = collapsedHeight()
@@ -125,10 +118,6 @@ internal class IslandWindowController(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-            if (blurActive) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                setBlurBehindRadius(dp(26f))
-            }
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -149,6 +138,15 @@ internal class IslandWindowController(
             if (added) {
                 attached = true
                 view.setHole(holeInView())
+                view.post {
+                    WorkspaceLog.info(
+                        "island",
+                        "window type=$type frame=${view.width}x${view.height} " +
+                            "hole=${hole.width()}x${hole.height()}@${hole.top} " +
+                            "screen=${manager.currentWindowMetrics.bounds.width()}x" +
+                            manager.currentWindowMetrics.bounds.height(),
+                    )
+                }
                 return
             }
             runCatching { manager.removeViewImmediate(view) }
@@ -202,21 +200,34 @@ internal class IslandWindowController(
     }
 
     private fun refreshHole() {
-        val displayHole = runCatching {
-            wm?.currentWindowMetrics?.windowInsets?.displayCutout
-        }.getOrNull()
-        val widest = displayHole?.boundingRects?.maxByOrNull { it.width() }
-        if (widest != null && widest.width() > 0) {
-            hole.set(widest)
+        val metrics = runCatching { wm?.currentWindowMetrics }.getOrNull()
+        val screenWidth = metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels
+        val screenHeight = metrics?.bounds?.height() ?: context.resources.displayMetrics.heightPixels
+        val displayHole = runCatching { metrics?.windowInsets?.displayCutout }.getOrNull()
+        // Some panels report edge/waterfall cutouts as tall thin rects. Only a
+        // small rect hugging the top edge can be the camera hole.
+        val candidate = displayHole?.boundingRects.orEmpty()
+            .filter { rect ->
+                rect.width() > 0 && rect.height() > 0 &&
+                    rect.width() <= screenWidth / 3 &&
+                    rect.height() <= dp(64f) &&
+                    rect.top >= 0 && rect.top <= dp(40f)
+            }
+            .maxByOrNull { it.width() }
+        if (candidate != null) {
+            // The reported rect can be as tall as the status bar even for a round
+            // camera hole; keep its width and center a square on the same row.
+            val side = min(candidate.width(), candidate.height())
+            val centerY = candidate.centerY()
+            hole.set(candidate.left, centerY - side / 2, candidate.right, centerY + side / 2)
         } else {
-            val screenWidth = runCatching {
-                wm?.currentWindowMetrics?.bounds?.width()
-            }.getOrNull() ?: context.resources.displayMetrics.widthPixels
             val width = dp(56f)
             val height = dp(26f)
             val center = screenWidth / 2
             hole.set(center - width / 2, dp(8f), center + width / 2, dp(8f) + height)
         }
+        // Keep the capsule sane even if the cutout data is unexpected.
+        if (hole.height() > dp(56f)) hole.bottom = hole.top + dp(56f)
     }
 
     private fun holeInView(): Rect {
@@ -226,11 +237,11 @@ internal class IslandWindowController(
         return Rect(left, hole.top - top, left + hole.width(), hole.bottom - top)
     }
 
-    private fun topOffset(): Int = max(0, hole.top - dp(4f))
+    private fun topOffset(): Int = max(0, hole.centerY() - collapsedHeight() / 2)
 
-    private fun collapsedWidth(): Int = hole.width() + dp(112f)
+    private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(112f)
 
-    private fun collapsedHeight(): Int = hole.height() + dp(12f)
+    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f)) + dp(12f)
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
@@ -238,7 +249,7 @@ internal class IslandWindowController(
         return min(screenWidth - dp(32f), dp(400f))
     }
 
-    private fun expandedHeight(): Int = hole.height() + dp(124f)
+    private fun expandedHeight(): Int = collapsedHeight() + dp(96f)
 
     private fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
 }
