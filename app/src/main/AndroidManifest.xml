@@ -23,6 +23,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="io.github.dryearth.Nanaya.permission.PUBLISH_ISLAND" />
+
+    <permission
+        android:name="io.github.dryearth.Nanaya.permission.PUBLISH_ISLAND"
+        android:protectionLevel="normal" />
 
     <application
         android:name=".SolidButlerApp"
@@ -198,6 +203,16 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.IslandPublishReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="io.github.dryearth.Nanaya.permission.PUBLISH_ISLAND">
+            <intent-filter>
+                <action android:name="io.github.dryearth.Nanaya.action.ISLAND_ACTIVITY" />
             </intent-filter>
         </receiver>
     </application>

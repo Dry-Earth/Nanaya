@@ -47,6 +47,8 @@ class WorkspaceSettings(context: Context) {
 
     fun setReturnAfterSharingEnabled(enabled: Boolean) = repository.setReturnAfterSharingEnabled(enabled)
 
+    fun setIslandEnabled(enabled: Boolean) = repository.setIslandEnabled(enabled)
+
     fun appCatalog(): List<LauncherAppRepository.AppEntry> =
         LauncherAppRepository(appContext).load(includeProfiles = false)
 
