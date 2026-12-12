@@ -10,6 +10,7 @@ import io.github.dryearth.Nanaya.workspace.safety.EmergencyDisable
 import io.github.dryearth.Nanaya.workspace.safety.FeatureGate
 import io.github.dryearth.Nanaya.workspace.systemserver.SystemServerHook
 import io.github.dryearth.Nanaya.workspace.systemui.SystemUiHook
+import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
@@ -56,7 +57,14 @@ class WorkspaceHookEntry : XposedModule() {
 
         when {
             packageName == "com.android.systemui" -> {
-                if (!EmergencyDisable.isRequested() && FeatureGate.SYSTEM_UI.defaultEnabled) {
+                val process = currentProcessName()
+                if (process != TriggerBroadcastContract.SYSTEM_UI_PACKAGE) {
+                    // Android 16 splits SystemUI into helper processes such as
+                    // com.android.systemui:screenshot. They never host workspace
+                    // windows, and running the full bootstrap there delays task
+                    // snapshots until the frozen process misses its binder deadline.
+                    WorkspaceLog.info("dispatcher", "Skipping SystemUI hooks in auxiliary process=$process")
+                } else if (!EmergencyDisable.isRequested() && FeatureGate.SYSTEM_UI.defaultEnabled) {
                     TaskSurfaceCompat.initialize(param.defaultClassLoader)
                     SystemUiHook.install(this, param.defaultClassLoader)
                 }
@@ -71,6 +79,11 @@ class WorkspaceHookEntry : XposedModule() {
     }
 
     private fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /** 当前进程名；`:screenshot` 等辅助进程不会命中主进程名。 */
+    private fun currentProcessName(): String = runCatching {
+        java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
+    }.getOrDefault("")
 
     private companion object {
         const val LOG_TAG = "NanayaWorkspace"
