@@ -71,6 +71,28 @@ internal fun WorkspaceInteractionSection(
                 settings.setIslandEnabled(it)
                 onChanged()
             }
+            ToggleRow("通知上岛", "导航、打车、计时器、下载进度自动显示", state.islandNotifyEnabled) {
+                settings.setIslandNotifyEnabled(it)
+                onChanged()
+            }
+            if (state.islandNotifyEnabled) {
+                ToggleRow("导航与打车", "导航类通知优先上岛", state.islandNotifyNavigation) {
+                    settings.setIslandNotifyNavigation(it)
+                    onChanged()
+                }
+                ToggleRow("下载与进度", "带进度条的通知", state.islandNotifyProgress) {
+                    settings.setIslandNotifyProgress(it)
+                    onChanged()
+                }
+                ToggleRow("计时器", "倒计时和秒表", state.islandNotifyTimer) {
+                    settings.setIslandNotifyTimer(it)
+                    onChanged()
+                }
+                ToggleRow("其他常驻通知", "没有类别但持续存在的通知", state.islandNotifyOngoing) {
+                    settings.setIslandNotifyOngoing(it)
+                    onChanged()
+                }
+            }
             ActionButton("发送测试活动", modifier = Modifier.fillMaxWidth()) {
                 context.sendBroadcast(
                     Intent(IslandActivityContract.ACTION_PUBLISH)

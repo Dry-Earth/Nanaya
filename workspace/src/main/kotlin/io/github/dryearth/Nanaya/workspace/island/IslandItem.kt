@@ -4,7 +4,7 @@ import android.app.PendingIntent
 import android.graphics.Bitmap
 import android.os.SystemClock
 
-internal enum class IslandKind { MEDIA, ACTIVITY, CHARGING, ALARM }
+internal enum class IslandKind { MEDIA, ACTIVITY, CHARGING, ALARM, NOTIFICATION }
 
 internal data class IslandMedia(
     val playing: Boolean = false,
@@ -26,6 +26,10 @@ internal data class IslandItem(
     /** 1-based position in the media session list, 0 when the source is not media. */
     val sessionIndex: Int = 0,
     val sessionCount: Int = 0,
+    /** Lower wins; only notification items use this. */
+    val priority: Int = Int.MAX_VALUE,
+    val chronometerBase: Long = 0L,
+    val chronometerCountDown: Boolean = false,
     /** elapsedRealtime deadline, 0 means it stays until the source changes. */
     val expiresAt: Long = 0L,
     val startsAt: Long = SystemClock.elapsedRealtime(),
