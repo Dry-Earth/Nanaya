@@ -93,6 +93,20 @@ internal fun WorkspaceInteractionSection(
                     onChanged()
                 }
             }
+            var islandScale by remember(state.islandScale) {
+                mutableFloatStateOf(state.islandScale.toFloat())
+            }
+            Text("灵动岛大小 ${islandScale.toInt()}%", style = MaterialTheme.typography.bodySmall, color = Glass.Muted)
+            Slider(
+                value = islandScale,
+                onValueChange = { islandScale = it },
+                onValueChangeFinished = {
+                    settings.setIslandScale(islandScale.toInt())
+                    onChanged()
+                },
+                valueRange = 80f..150f,
+                steps = 13,
+            )
             ActionButton("发送测试活动", modifier = Modifier.fillMaxWidth()) {
                 context.sendBroadcast(
                     Intent(IslandActivityContract.ACTION_PUBLISH)

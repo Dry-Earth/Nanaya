@@ -74,6 +74,7 @@ internal class IslandController(private val context: Context) {
     private var charging: IslandItem? = null
     private var alarm: IslandItem? = null
     private var shownKey: String? = null
+    private var renderedItem: IslandItem? = null
     private var batteryPercent = -1
 
     private val ticker = object : Runnable {
@@ -104,10 +105,17 @@ internal class IslandController(private val context: Context) {
             bubbleKey = null
             bubbleItem = null
             shownKey = null
+            renderedItem = null
         } else {
             handler.post(ticker)
             render()
         }
+    }
+
+    fun setScale(percent: Int) {
+        window.setScale(percent)
+        render()
+        syncBubble(orderedItems())
     }
 
     private fun registerSources() {
@@ -591,6 +599,7 @@ internal class IslandController(private val context: Context) {
             if (shownKey != null) {
                 window.hide()
                 shownKey = null
+                renderedItem = null
             }
             syncBubble(items)
             return
@@ -600,10 +609,12 @@ internal class IslandController(private val context: Context) {
         if (isNew) {
             window.show(item)
             shownKey = item.key
+            renderedItem = item
             if (wasExpanded && !window.isExpanded()) window.toggle()
             scheduleAutoCollapse()
-        } else {
+        } else if (item != renderedItem) {
             window.update(item)
+            renderedItem = item
         }
         syncBubble(items)
     }

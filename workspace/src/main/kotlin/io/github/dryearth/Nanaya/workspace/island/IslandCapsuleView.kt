@@ -162,8 +162,9 @@ internal class IslandCapsuleView(
             distanceX: Float,
             distanceY: Float,
         ): Boolean {
-            if (abs(distanceX) > abs(distanceY)) return false
-            dragDy += distanceY
+            if (first == null) return false
+            if (abs(current.rawX - first.rawX) > abs(current.rawY - first.rawY)) return false
+            dragDy = current.rawY - first.rawY
             dragging = true
             callbacks.onDrag(dragFraction(), dragFromExpanded)
             return true
