@@ -40,6 +40,7 @@ internal class IslandController(private val context: Context) {
         object : IslandCapsuleView.IslandCallbacks {
             override fun onTap() = onUserTap()
             override fun onAction(action: IslandCapsuleView.Action) = onUserAction(action)
+            override fun onSwipe(forward: Boolean) = switchMedia(forward)
         },
     )
 
@@ -47,7 +48,11 @@ internal class IslandController(private val context: Context) {
     private var enabled = false
     private var screenOn = true
 
-    private var mediaController: MediaController? = null
+    private val mediaControllers = mutableListOf<MediaController>()
+    private val mediaCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
+    private var mediaIndex = 0
+    private val currentMedia: MediaController?
+        get() = mediaControllers.getOrNull(mediaIndex)
     private var mediaItem: IslandItem? = null
     private var activity: IslandItem? = null
     private var charging: IslandItem? = null
@@ -138,53 +143,97 @@ internal class IslandController(private val context: Context) {
             handler.post { onSessions(controllers.orEmpty()) }
         }
 
-    private val mediaCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            handler.post { refreshMedia() }
-        }
+    private fun attachMedia(controller: MediaController) {
+        if (mediaCallbacks.containsKey(controller)) return
+        val callback = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                handler.post { refreshMedia() }
+            }
 
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            handler.post { refreshMedia() }
-        }
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                handler.post { refreshMedia() }
+            }
 
-        override fun onSessionDestroyed() {
-            handler.post {
-                mediaController = null
-                mediaItem = null
-                render()
+            override fun onSessionDestroyed() {
+                handler.post { removeMedia(controller) }
             }
         }
+        runCatching { controller.registerCallback(callback, handler) }
+        mediaCallbacks[controller] = callback
     }
 
+    private fun removeMedia(controller: MediaController) {
+        mediaCallbacks.remove(controller)?.let { callback ->
+            runCatching { controller.unregisterCallback(callback) }
+        }
+        val index = mediaControllers.indexOf(controller)
+        if (index < 0) return
+        mediaControllers.removeAt(index)
+        if (mediaControllers.isEmpty()) {
+            mediaIndex = 0
+        } else {
+            if (index < mediaIndex) mediaIndex--
+            mediaIndex = mediaIndex.coerceIn(0, mediaControllers.lastIndex)
+        }
+        mediaItem = null
+        refreshMedia()
+    }
+
+    private fun detachAllMedia() {
+        mediaCallbacks.forEach { (controller, callback) ->
+            runCatching { controller.unregisterCallback(callback) }
+        }
+        mediaCallbacks.clear()
+    }
+
+    private fun isPlaying(controller: MediaController): Boolean =
+        controller.playbackState?.state == PlaybackState.STATE_PLAYING ||
+            controller.playbackState?.state == PlaybackState.STATE_BUFFERING
+
     private fun onSessions(controllers: List<MediaController>) {
-        val chosen = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING ||
-                it.playbackState?.state == PlaybackState.STATE_BUFFERING
-        } ?: controllers.firstOrNull { it.metadata != null }
-        if (chosen == null) {
-            // A paused session can drop out of the active list. Keep showing it
-            // until the session is destroyed instead of collapsing the island.
+        val viable = controllers.filter { it.metadata != null }
+            .sortedByDescending { isPlaying(it) }
+        if (viable.isEmpty() && mediaControllers.isNotEmpty()) {
+            // Paused sessions can drop out of the active list. Keep them until
+            // the session is actually destroyed so the island does not blink out.
             refreshMedia()
             return
         }
-        if (chosen.sessionToken != mediaController?.sessionToken) {
-            runCatching { mediaController?.unregisterCallback(mediaCallback) }
-            mediaController = chosen
-            runCatching { chosen.registerCallback(mediaCallback, handler) }
+        val token = currentMedia?.sessionToken
+        detachAllMedia()
+        val previous = mediaControllers.toList()
+        mediaControllers.clear()
+        mediaControllers.addAll(viable)
+        val previousIndex = previous.indexOfFirst { it.sessionToken == token }
+        val playingIndex = viable.indexOfFirst { isPlaying(it) }
+        mediaIndex = when {
+            previousIndex < 0 -> playingIndex.coerceAtLeast(0)
+            isPlaying(previous[previousIndex]) -> previousIndex.coerceAtMost(viable.lastIndex)
+            playingIndex >= 0 -> playingIndex
+            else -> previousIndex.coerceAtMost(viable.lastIndex)
         }
+        viable.forEach(::attachMedia)
+        mediaItem = null
+        refreshMedia()
+    }
+
+    private fun switchMedia(forward: Boolean) {
+        if (mediaControllers.size < 2) return
+        mediaIndex = (mediaIndex + if (forward) 1 else mediaControllers.size - 1) %
+            mediaControllers.size
+        mediaItem = null
         refreshMedia()
     }
 
     private fun refreshMedia() {
-        val controller = mediaController
+        val controller = currentMedia
         if (controller == null) {
             mediaItem = null
             render()
             return
         }
         val state = controller.playbackState
-        val playing = state?.state == PlaybackState.STATE_PLAYING ||
-            state?.state == PlaybackState.STATE_BUFFERING
+        val playing = isPlaying(controller)
         val metadata = controller.metadata
         if (metadata == null) {
             mediaItem = null
@@ -205,21 +254,23 @@ internal class IslandController(private val context: Context) {
         val progress = if (duration > 0L) ((position * 100) / duration).toInt() else -1
         mediaItem = IslandItem(
             kind = IslandKind.MEDIA,
-            key = "media:${controller.packageName}",
+            key = "media:${controller.packageName}:$mediaIndex",
             title = title,
             subtitle = subtitle,
             progress = progress.coerceIn(-1, 100),
             art = art,
-            iconRes = if (art == null) android.R.drawable.ic_media_play else 0,
+            iconRes = 0,
             contentIntent = controller.sessionActivity,
             media = IslandMedia(playing, position, duration),
+            sessionIndex = mediaIndex,
+            sessionCount = mediaControllers.size,
         )
         render()
     }
 
     private fun refreshMediaProgress() {
         val item = mediaItem ?: return
-        val controller = mediaController ?: return
+        val controller = currentMedia ?: return
         val state = controller.playbackState ?: return
         if (state.state != PlaybackState.STATE_PLAYING) return
         val position = positionOf(state)
@@ -432,19 +483,19 @@ internal class IslandController(private val context: Context) {
     private fun onUserAction(action: IslandCapsuleView.Action) {
         when (action) {
             IslandCapsuleView.Action.PREV ->
-                runCatching { mediaController?.transportControls?.skipToPrevious() }
+                runCatching { currentMedia?.transportControls?.skipToPrevious() }
             IslandCapsuleView.Action.NEXT ->
-                runCatching { mediaController?.transportControls?.skipToNext() }
+                runCatching { currentMedia?.transportControls?.skipToNext() }
             IslandCapsuleView.Action.TOGGLE -> {
-                val state = mediaController?.playbackState?.state
+                val state = currentMedia?.playbackState?.state
                 if (state == PlaybackState.STATE_PLAYING) {
-                    runCatching { mediaController?.transportControls?.pause() }
+                    runCatching { currentMedia?.transportControls?.pause() }
                 } else {
-                    runCatching { mediaController?.transportControls?.play() }
+                    runCatching { currentMedia?.transportControls?.play() }
                 }
             }
             IslandCapsuleView.Action.OPEN -> {
-                val target = pick()?.contentIntent ?: mediaController?.sessionActivity
+                val target = pick()?.contentIntent ?: currentMedia?.sessionActivity
                 runCatching { target?.send() }
                 window.collapse()
             }

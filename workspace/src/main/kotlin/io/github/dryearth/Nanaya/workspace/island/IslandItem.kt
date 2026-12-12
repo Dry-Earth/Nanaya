@@ -23,6 +23,9 @@ internal data class IslandItem(
     val accent: Int = 0,
     val contentIntent: PendingIntent? = null,
     val media: IslandMedia? = null,
+    /** 1-based position in the media session list, 0 when the source is not media. */
+    val sessionIndex: Int = 0,
+    val sessionCount: Int = 0,
     /** elapsedRealtime deadline, 0 means it stays until the source changes. */
     val expiresAt: Long = 0L,
     val startsAt: Long = SystemClock.elapsedRealtime(),
