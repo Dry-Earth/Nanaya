@@ -112,17 +112,6 @@ internal class IslandWindowController(
         applyExpansion(value.coerceIn(0f, 1f))
     }
 
-    fun dragTranslate(offsetPx: Int) {
-        val p = params ?: return
-        val manager = wm ?: return
-        val y = topOffset() + offsetPx
-        if (p.y == y) return
-        p.y = y
-        runCatching { manager.updateViewLayout(view, p) }.onFailure {
-            WorkspaceLog.warn("island", "Unable to translate island window", it)
-        }
-    }
-
     fun settle(expand: Boolean) {
         expanded = expand
         animateTo(if (expand) 1f else 0f)
@@ -334,7 +323,7 @@ internal class IslandWindowController(
         return min(screenWidth - dp(32f), max(dp(300f), (dp(400f) * scale).toInt()))
     }
 
-    private fun expandedHeight(): Int = collapsedHeight() + dp(170f)
+    private fun expandedHeight(): Int = collapsedHeight() + dp(150f)
 
     private fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
 }

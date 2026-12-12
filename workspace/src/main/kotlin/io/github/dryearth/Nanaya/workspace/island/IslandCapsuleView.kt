@@ -1,7 +1,6 @@
 package io.github.dryearth.Nanaya.workspace.island
 
 import android.annotation.SuppressLint
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -14,14 +13,12 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
-import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -41,7 +38,7 @@ internal class IslandCapsuleView(
     private val callbacks: IslandCallbacks,
 ) : FrameLayout(context) {
 
-    internal enum class Action { PREV, TOGGLE, NEXT, OPEN, CLOSE, COLLAPSE }
+    internal enum class Action { PREV, TOGGLE, NEXT, OPEN, CLOSE }
 
     internal interface IslandCallbacks {
         fun onTap()
@@ -54,18 +51,15 @@ internal class IslandCapsuleView(
     private val density = resources.displayMetrics.density
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1f).toFloat()
+    }
 
     private var expansion = 0f
-    private var lastExpansion = 0f
-    private var glintPhase = -1f
-    private var glintAnimator: ValueAnimator? = null
     private var dragDy = 0f
     private var dragFromExpanded = false
     private var dragging = false
-    private var collapseTap = false
 
     private val collapsedRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -138,27 +132,12 @@ internal class IslandCapsuleView(
         gravity = Gravity.CENTER
         setPadding(0, dp(3f), 0, 0)
     }
-    private val dragHandleBar = View(context).apply {
-        background = GradientDrawable().apply {
-            cornerRadius = dp(2f).toFloat()
-            setColor(0x33FFFFFF)
-        }
-    }
-    private val dragHandleRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER
-        addView(dragHandleBar, LinearLayout.LayoutParams(dp(36f), dp(4f)))
-    }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            when {
-                collapseTap -> callbacks.onAction(Action.COLLAPSE)
-                expansion > 0.5f -> callbacks.onAction(Action.OPEN)
-                else -> callbacks.onTap()
-            }
+            if (expansion > 0.5f) callbacks.onAction(Action.OPEN) else callbacks.onTap()
             return true
         }
 
@@ -210,10 +189,6 @@ internal class IslandCapsuleView(
             },
         )
         expandedPanel.addView(
-            dragHandleRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16f)),
-        )
-        expandedPanel.addView(
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -261,27 +236,22 @@ internal class IslandCapsuleView(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
-        setOnTouchListener { _, event -> handleTouch(event, false) }
-        expandedPanel.setOnTouchListener { _, event -> handleTouch(event, false) }
-        dragHandleRow.setOnTouchListener { _, event -> handleTouch(event, true) }
-    }
-
-    private fun handleTouch(event: MotionEvent, collapseOnTap: Boolean): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                collapseTap = collapseOnTap
-                dragDy = 0f
-                dragging = false
-                dragFromExpanded = expansion > 0.5f
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragDy = 0f
                     dragging = false
-                    callbacks.onDragEnd(dragFraction(), dragFromExpanded)
+                    dragFromExpanded = expansion > 0.5f
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        dragging = false
+                        callbacks.onDragEnd(dragFraction(), dragFromExpanded)
+                    }
                 }
             }
+            gestures.onTouchEvent(event)
         }
-        return gestures.onTouchEvent(event)
     }
 
     private fun dragFraction(): Float {
@@ -295,34 +265,12 @@ internal class IslandCapsuleView(
     }
 
     fun setExpansion(value: Float) {
-        val next = value.coerceIn(0f, 1f)
-        if (next >= 0.92f && lastExpansion < 0.92f) startGlint()
-        lastExpansion = next
-        expansion = next
+        expansion = value.coerceIn(0f, 1f)
         collapsedRow.alpha = 1f - expansion
         collapsedRow.visibility = if (expansion < 0.98f) View.VISIBLE else View.GONE
         expandedPanel.alpha = ((expansion - 0.35f) / 0.65f).coerceIn(0f, 1f)
         expandedPanel.visibility = if (expansion > 0.02f) View.VISIBLE else View.GONE
         invalidate()
-    }
-
-    private fun startGlint() {
-        glintAnimator?.cancel()
-        glintAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 650L
-            interpolator = PathInterpolator(0.2f, 0f, 0.2f, 1f)
-            addUpdateListener {
-                glintPhase = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        glintAnimator?.cancel()
-        glintAnimator = null
-        super.onDetachedFromWindow()
     }
 
     fun cornerRadius(): Float = if (expansion <= 0f) {
@@ -338,44 +286,16 @@ internal class IslandCapsuleView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint)
-        val rimInset = dp(0.8f).toFloat()
-        rimPaint.strokeWidth = dp(1.2f).toFloat()
-        rimPaint.shader = LinearGradient(
+        highlightPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(0x66FFFFFF, 0x2EFFFFFF, 0x12FFFFFF),
-            floatArrayOf(0f, 0.45f, 1f),
+            intArrayOf(0x26FFFFFF, 0x08FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.35f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRoundRect(
-            rimInset, rimInset, w - rimInset, h - rimInset, radius, radius, rimPaint,
+            dp(0.5f).toFloat(), dp(0.5f).toFloat(), w - dp(0.5f), h - dp(0.5f),
+            radius, radius, highlightPaint,
         )
-        val innerInset = rimInset + dp(1.4f)
-        innerRimPaint.strokeWidth = dp(1f).toFloat()
-        innerRimPaint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(0x00FFFFFF, 0x5A000000, 0x99000000.toInt()),
-            floatArrayOf(0f, 0.25f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        val innerRadius = (radius - dp(1f)).coerceAtLeast(dp(2f).toFloat())
-        canvas.drawRoundRect(
-            innerInset, innerInset, w - innerInset, h - innerInset,
-            innerRadius, innerRadius, innerRimPaint,
-        )
-        if (glintPhase in 0f..1f) {
-            val band = w * 0.55f
-            val center = -band + (w + band * 2f) * glintPhase
-            glintPaint.strokeWidth = dp(1.6f).toFloat()
-            glintPaint.shader = LinearGradient(
-                center - band / 2f, 0f, center + band / 2f, 0f,
-                intArrayOf(0x00FFFFFF, 0x80FFFFFF.toInt(), 0x00FFFFFF),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRoundRect(
-                rimInset, rimInset, w - rimInset, h - rimInset, radius, radius, glintPaint,
-            )
-        }
     }
 
     fun bind(item: IslandItem) {

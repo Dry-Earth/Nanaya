@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Usb
@@ -34,6 +36,8 @@ import io.github.dryearth.Nanaya.ui.theme.Glass
 @Composable
 fun ToolsScreen(
     onBack: () -> Unit,
+    onOpenWorkspace: () -> Unit,
+    onOpenIsland: () -> Unit,
     onOpenRemote: () -> Unit,
     onOpenLocal: () -> Unit,
     onOpenUsb: () -> Unit,
@@ -52,6 +56,44 @@ fun ToolsScreen(
                 Column {
                     Text("工具", style = MaterialTheme.typography.headlineMedium, color = Glass.Text)
                     Text("设备控制与调试", style = MaterialTheme.typography.bodySmall, color = Glass.Muted)
+                }
+            }
+        }
+
+        item {
+            SectionHeader("界面", "多窗口工作台与顶部灵动岛")
+        }
+        item {
+            GlassPanel(corner = 16.dp, padding = PaddingValues(14.dp), onClick = onOpenWorkspace) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Layers, null, tint = Glass.Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("工作台", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
+                        Text(
+                            "虚拟屏槽位、顶栏/侧栏、最近任务与手势",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Glass.Muted,
+                        )
+                    }
+                    Text("›", style = MaterialTheme.typography.headlineMedium, color = Glass.Faint)
+                }
+            }
+        }
+        item {
+            GlassPanel(corner = 16.dp, padding = PaddingValues(14.dp), onClick = onOpenIsland) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Bolt, null, tint = Glass.Mint)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("灵动岛", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
+                        Text(
+                            "顶部胶囊、通知上岛、尺寸与位置",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Glass.Muted,
+                        )
+                    }
+                    Text("›", style = MaterialTheme.typography.headlineMedium, color = Glass.Faint)
                 }
             }
         }
