@@ -241,7 +241,7 @@ internal class IslandWindowController(
 
     private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(112f)
 
-    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f)) + dp(12f)
+    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f))
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
@@ -249,7 +249,7 @@ internal class IslandWindowController(
         return min(screenWidth - dp(32f), dp(400f))
     }
 
-    private fun expandedHeight(): Int = collapsedHeight() + dp(96f)
+    private fun expandedHeight(): Int = collapsedHeight() + dp(150f)
 
     private fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
 }

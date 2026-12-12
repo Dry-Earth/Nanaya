@@ -157,12 +157,20 @@ internal class IslandController(private val context: Context) {
     }
 
     private fun onSessions(controllers: List<MediaController>) {
-        val chosen = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: controllers.firstOrNull { it.metadata != null && it.playbackState?.state == PlaybackState.STATE_BUFFERING }
-        if (chosen?.sessionToken != mediaController?.sessionToken) {
+        val chosen = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING ||
+                it.playbackState?.state == PlaybackState.STATE_BUFFERING
+        } ?: controllers.firstOrNull { it.metadata != null }
+        if (chosen == null) {
+            // A paused session can drop out of the active list. Keep showing it
+            // until the session is destroyed instead of collapsing the island.
+            refreshMedia()
+            return
+        }
+        if (chosen.sessionToken != mediaController?.sessionToken) {
             runCatching { mediaController?.unregisterCallback(mediaCallback) }
             mediaController = chosen
-            runCatching { chosen?.registerCallback(mediaCallback, handler) }
+            runCatching { chosen.registerCallback(mediaCallback, handler) }
         }
         refreshMedia()
     }
@@ -177,23 +185,23 @@ internal class IslandController(private val context: Context) {
         val state = controller.playbackState
         val playing = state?.state == PlaybackState.STATE_PLAYING ||
             state?.state == PlaybackState.STATE_BUFFERING
-        if (!playing) {
+        val metadata = controller.metadata
+        if (metadata == null) {
             mediaItem = null
             render()
             return
         }
-        val metadata = controller.metadata
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?.takeIf { it.isNotBlank() }
             ?: labelOf(controller.packageName)
-        val subtitle = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        val subtitle = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotBlank() }
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val position = positionOf(state)
-        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         val progress = if (duration > 0L) ((position * 100) / duration).toInt() else -1
         mediaItem = IslandItem(
             kind = IslandKind.MEDIA,
