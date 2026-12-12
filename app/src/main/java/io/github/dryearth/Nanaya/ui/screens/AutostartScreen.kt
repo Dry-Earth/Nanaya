@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dryearth.Nanaya.ButlerViewModel
 import io.github.dryearth.Nanaya.data.AutostartApp
@@ -59,6 +60,8 @@ fun AutostartScreen(vm: ButlerViewModel, onBack: () -> Unit, onOpenWakeup: () ->
     ToastEffect(state.toast) { vm.clearAutostartToast() }
 
     LaunchedEffect(Unit) { vm.loadAutostart() }
+
+    var confirmDisable by remember { mutableStateOf(false) }
 
     val filtered = remember(state.items, state.query, state.onlyUser, state.onlyEnabled) {
         state.items.filter { item ->
@@ -126,6 +129,83 @@ fun AutostartScreen(vm: ButlerViewModel, onBack: () -> Unit, onOpenWakeup: () ->
             )
         }
 
+        if (state.bootStarts.isNotEmpty()) {
+            GlassPanel(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                corner = 14.dp,
+                padding = PaddingValues(12.dp),
+                tint = Glass.Mint,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("开机实测", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${state.bootStarts.size} 个应用",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Glass.Mint,
+                    )
+                }
+                Text(
+                    "本次开机后真实启动的第三方进程，不等于声明了接收器",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Glass.Faint,
+                )
+                Spacer(Modifier.height(8.dp))
+                state.bootStarts.take(6).forEach { boot ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(boot.pkg, 22.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            boot.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Glass.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "开机后 ${bootSeconds(boot.startedAfterBootMs)} 秒",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Glass.Mint,
+                        )
+                    }
+                }
+                if (state.bootStarts.size > 6) {
+                    Text(
+                        "还有 ${state.bootStarts.size - 6} 个…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Glass.Faint,
+                    )
+                }
+            }
+        }
+
+        GlassPanel(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            corner = 14.dp,
+            padding = PaddingValues(12.dp),
+            onClick = { if (!state.batchBusy) confirmDisable = true },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (state.batchBusy) "正在批量禁用…" else "禁止全部自启",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Glass.Text,
+                    )
+                    Text(
+                        "保留桌面、输入法与 Nanaya，其余用户应用的开机组件全部关闭",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Glass.Muted,
+                    )
+                }
+                Text("›", style = MaterialTheme.typography.headlineMedium, color = Glass.Faint)
+            }
+        }
+
         GlassPanel(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -166,7 +246,36 @@ fun AutostartScreen(vm: ButlerViewModel, onBack: () -> Unit, onOpenWakeup: () ->
             }
         }
     }
+
+    if (confirmDisable) {
+        Dialog(onDismissRequest = { confirmDisable = false }) {
+            GlassPanel(opaque = true, corner = 20.dp) {
+                Text("禁止全部自启？", style = MaterialTheme.typography.titleLarge, color = Glass.Text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "将关闭所有用户应用的开机/网络接收器组件。桌面、输入法与 Nanaya 会被保留；之后仍可在这里逐个恢复。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Glass.Muted,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("取消", onClick = { confirmDisable = false })
+                    Pill(
+                        "确认禁止",
+                        selected = true,
+                        color = Glass.Rose,
+                        onClick = {
+                            confirmDisable = false
+                            vm.disableAllAutostart()
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
+
+private fun bootSeconds(ms: Long): String = ((ms + 500) / 1000).coerceAtLeast(0).toString()
 
 @Composable
 internal fun AutostartCard(vm: ButlerViewModel, item: AutostartApp, busy: String?) {

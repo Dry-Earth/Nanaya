@@ -9,7 +9,9 @@ import android.content.pm.PermissionInfo
 import android.net.NetworkCapabilities
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
+import android.content.Intent
 import android.os.PowerManager
+import android.view.inputmethod.InputMethodManager
 import io.github.dryearth.Nanaya.core.Prefs
 import io.github.dryearth.Nanaya.core.Shell
 import java.text.Collator
@@ -272,6 +274,93 @@ class AppRepository(
         return (r.ok && !r.text.contains("Error", true)) to r.text.ifBlank { "完成" }
     }
 
+    /**
+     * 本次开机后真正启动过的第三方应用。
+     *
+     * 用 `ps` 的 ETIME 列算出每个进程的启动时刻，再和 `/proc/uptime` 得到的开机时刻比较；
+     * 比“声明了 BOOT_COMPLETED 的组件”更接近事实。拿不到 ps/uptime 时返回空表。
+     */
+    fun bootStarts(): List<BootStart> {
+        if (!Shell.isPrivileged()) return emptyList()
+        val uptimeSeconds = Shell.run("cat /proc/uptime").out
+            .substringBefore(' ')
+            .toDoubleOrNull()
+            ?: return emptyList()
+        val ps = Shell.run("ps -A -o PID,ETIME,ARGS").out
+        if (ps.isBlank()) return emptyList()
+        val now = System.currentTimeMillis()
+        val bootAt = now - (uptimeSeconds * 1000).toLong()
+        val installed = list().filter { !it.system }
+        val result = LinkedHashMap<String, BootStart>()
+        ps.lineSequence().drop(1).forEach { raw ->
+            val parts = raw.trim().split(Regex("\\s+"), limit = 3)
+            if (parts.size < 3) return@forEach
+            val elapsed = parseElapsed(parts[1]) ?: return@forEach
+            val name = parts[2].substringBefore(' ')
+            val app = installed.firstOrNull { name == it.pkg || name.startsWith(it.pkg + ":") }
+                ?: return@forEach
+            val startedAt = now - elapsed
+            if (startedAt > bootAt + BOOT_START_WINDOW_MS) return@forEach
+            val after = (startedAt - bootAt).coerceAtLeast(0)
+            val previous = result[app.pkg]
+            if (previous == null || after < previous.startedAfterBootMs) {
+                result[app.pkg] = BootStart(app.pkg, app.label, after)
+            }
+        }
+        return result.values.sortedBy { it.startedAfterBootMs }
+    }
+
+    /**
+     * 批量关闭用户应用的开机组件。保留桌面、输入法、系统应用与自身，
+     * 避免把设备关成“开机没有桌面/没有键盘”。
+     */
+    fun disableAllAutostart(): Pair<Int, String> {
+        if (!Shell.isPrivileged()) return 0 to "需要 Root 或无线 ADB"
+        val protected = protectedPackages()
+        var disabled = 0
+        autostartApps()
+            .filter { !it.app.system && it.app.pkg !in protected }
+            .forEach { item ->
+                item.components.filter { it.enabled }.forEach { comp ->
+                    if (setComponentEnabled(item.app.pkg, comp.component, false).first) disabled++
+                }
+            }
+        return disabled to "已禁用 $disabled 个开机组件"
+    }
+
+    private fun protectedPackages(): Set<String> {
+        val out = hashSetOf(context.packageName)
+        runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName
+                ?.let { out += it }
+        }
+        runCatching {
+            val imm = context.getSystemService(InputMethodManager::class.java)
+            imm?.enabledInputMethodList?.forEach { out += it.packageName }
+        }
+        return out
+    }
+
+    private fun parseElapsed(raw: String): Long? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val daySplit = text.split('-')
+        val days = if (daySplit.size > 1) daySplit[0].toLongOrNull() ?: 0L else 0L
+        val clock = daySplit.last().split(':').mapNotNull { it.toLongOrNull() }
+        if (clock.isEmpty()) return null
+        val hours: Long
+        val minutes: Long
+        val seconds: Long
+        when (clock.size) {
+            3 -> { hours = clock[0]; minutes = clock[1]; seconds = clock[2] }
+            2 -> { hours = 0; minutes = clock[0]; seconds = clock[1] }
+            else -> { hours = 0; minutes = 0; seconds = clock[0] }
+        }
+        return ((days * 24 + hours) * 3600 + minutes * 60 + seconds) * 1000
+    }
+
     fun isOpIgnored(op: String, uid: Int, pkg: String): Boolean = runCatching {
         appOps.unsafeCheckOpNoThrow(op, uid, pkg) == AppOpsManager.MODE_IGNORED
     }.getOrDefault(false)
@@ -318,6 +407,8 @@ class AppRepository(
     }
 
     companion object {
+        private const val BOOT_START_WINDOW_MS = 180_000L
+
         val SENSITIVE = setOf(
             "android.permission.CAMERA",
             "android.permission.RECORD_AUDIO",
