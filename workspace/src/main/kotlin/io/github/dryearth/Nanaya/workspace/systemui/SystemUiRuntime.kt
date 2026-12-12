@@ -84,7 +84,10 @@ object SystemUiRuntime {
                     windowController.setNavigationButtonsEnabled(workspaceConfig.navigationButtonsEnabled)
                 }
                 if (::fourFingerGestures.isInitialized) fourFingerGestures.updateConfig(workspaceConfig)
-                if (::islandController.isInitialized) islandController.setEnabled(workspaceConfig.islandEnabled)
+                if (::islandController.isInitialized) {
+                    islandController.setEnabled(workspaceConfig.islandEnabled)
+                    islandController.setScale(workspaceConfig.islandScale)
+                }
             }
             WorkspaceLog.info(
                 "workspace_config",

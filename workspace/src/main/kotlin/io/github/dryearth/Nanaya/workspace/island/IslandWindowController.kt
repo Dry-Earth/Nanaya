@@ -30,6 +30,7 @@ internal class IslandWindowController(
     private var current: IslandItem? = null
     private var expanded = false
     private var animator: ValueAnimator? = null
+    private var scale = 1f
     private val hole = Rect()
 
     init {
@@ -69,6 +70,16 @@ internal class IslandWindowController(
     fun isExpanded(): Boolean = expanded
 
     fun isAttached(): Boolean = attached
+
+    fun setScale(percent: Int) {
+        val next = percent.coerceIn(
+            io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract.MIN_ISLAND_SCALE,
+            io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract.MAX_ISLAND_SCALE,
+        ) / 100f
+        if (next == scale) return
+        scale = next
+        if (attached) applyExpansion(if (expanded) 1f else 0f)
+    }
 
     fun capsuleLeft(): Int = hole.centerX() - collapsedWidth() / 2
 
@@ -187,8 +198,8 @@ internal class IslandWindowController(
         animator?.cancel()
         val from = if (attached) viewHeightFraction() else 0f
         animator = ValueAnimator.ofFloat(from, target).apply {
-            duration = if (target > from) 240L else 180L
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            duration = if (target > from) 280L else 220L
+            interpolator = PathInterpolator(0.22f, 0f, 0.16f, 1f)
             addUpdateListener { applyExpansion(it.animatedValue as Float) }
             start()
         }
@@ -204,12 +215,15 @@ internal class IslandWindowController(
         val height = (collapsedHeight() + (expandedHeight() - collapsedHeight()) * value).toInt()
         view.setExpansion(value)
         if (!attached) return
-        if (p.width == width && p.height == height) return
+        val top = topOffset()
+        if (p.width == width && p.height == height && p.y == top) return
         p.width = width
         p.height = height
+        p.y = top
         runCatching { manager.updateViewLayout(view, p) }.onFailure {
             WorkspaceLog.warn("island", "Unable to resize island window", it)
         }
+        view.setHole(holeInView())
     }
 
     private fun viewHeightFraction(): Float {
@@ -279,15 +293,16 @@ internal class IslandWindowController(
 
     private fun topOffset(): Int = max(0, hole.bottom + dp(1f) - collapsedHeight())
 
-    private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(88f)
+    private fun collapsedWidth(): Int =
+        (((hole.width().coerceAtMost(dp(72f)) + dp(88f))) * scale).toInt()
 
     private fun collapsedHeight(): Int =
-        max(hole.width(), hole.height()).coerceIn(dp(16f), dp(56f)) + dp(6f)
+        ((max(hole.width(), hole.height()).coerceIn(dp(16f), dp(56f)) + dp(6f)) * scale).toInt()
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
             ?: context.resources.displayMetrics.widthPixels
-        return min(screenWidth - dp(32f), dp(400f))
+        return min(screenWidth - dp(32f), max(dp(300f), (dp(400f) * scale).toInt()))
     }
 
     private fun expandedHeight(): Int = collapsedHeight() + dp(150f)

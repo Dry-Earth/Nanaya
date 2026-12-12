@@ -15,9 +15,13 @@ internal class IslandBubbleWindow(
     private val view = IslandBubbleView(context, callbacks)
     private var params: WindowManager.LayoutParams? = null
     private var attached = false
+    private var lastArt: android.graphics.Bitmap? = null
 
     fun show(item: IslandItem, x: Int, y: Int, size: Int) {
-        view.setArt(item.art)
+        if (item.art !== lastArt) {
+            lastArt = item.art
+            view.setArt(item.art)
+        }
         val manager = wm ?: return
         if (!attached) {
             val layout = WindowManager.LayoutParams().apply {
@@ -60,6 +64,7 @@ internal class IslandBubbleWindow(
         if (!attached) return
         attached = false
         params = null
+        lastArt = null
         runCatching { wm?.removeViewImmediate(view) }.onFailure {
             WorkspaceLog.warn("island", "Unable to remove island bubble", it)
         }
