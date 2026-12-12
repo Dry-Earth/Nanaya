@@ -755,21 +755,24 @@ internal class IslandController(private val context: Context) {
             bubbleKey = null
             bubbleItem = null
         }
-        if (fromExpanded && fraction >= 1f) return
+        if (fromExpanded) {
+            if (fraction >= 1f) {
+                window.dragTranslate(((fraction - 1f) * dp(60f)).toInt())
+                return
+            }
+            window.dragTo(fraction)
+            return
+        }
         window.dragTo(fraction)
     }
 
     private fun onUserDragEnd(fraction: Float, fromExpanded: Boolean) {
         if (!enabled) return
         if (fromExpanded) {
-            when {
-                fraction > 1.5f -> {
-                    val target = pick()?.contentIntent ?: currentMedia?.sessionActivity
-                    runCatching { target?.send() }
-                    window.collapse()
-                }
-                fraction < 0.65f -> window.settle(expand = false)
-                else -> window.settle(expand = true)
+            if (fraction > 1.25f || fraction < 0.65f) {
+                window.settle(expand = false)
+            } else {
+                window.settle(expand = true)
             }
         } else {
             window.settle(expand = fraction > 0.45f)
@@ -824,6 +827,10 @@ internal class IslandController(private val context: Context) {
                         render()
                     }
                 }
+            }
+            IslandCapsuleView.Action.COLLAPSE -> {
+                window.collapse()
+                syncBubble(orderedItems())
             }
         }
         scheduleAutoCollapse()
