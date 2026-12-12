@@ -291,7 +291,7 @@ internal class IslandWindowController(
         return Rect(left, hole.top - top, left + hole.width(), hole.bottom - top)
     }
 
-    private fun topOffset(): Int = max(0, hole.bottom + dp(1f) - collapsedHeight())
+    private fun topOffset(): Int = max(0, hole.bottom + dp(2f) - collapsedHeight())
 
     private fun collapsedWidth(): Int =
         (((hole.width().coerceAtMost(dp(72f)) + dp(88f))) * scale).toInt()
