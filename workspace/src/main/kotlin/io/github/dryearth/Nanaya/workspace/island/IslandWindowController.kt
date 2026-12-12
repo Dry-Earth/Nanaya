@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -215,6 +216,26 @@ internal class IslandWindowController(
         val screenWidth = metrics?.bounds?.width() ?: context.resources.displayMetrics.widthPixels
         val screenHeight = metrics?.bounds?.height() ?: context.resources.displayMetrics.heightPixels
         val displayHole = runCatching { metrics?.windowInsets?.displayCutout }.getOrNull()
+        // The cutout path is the real aperture; the bounding rect is often padded
+        // up to the status bar height, which makes round holes look like pills.
+        val pathBounds = runCatching {
+            val path = displayHole?.cutoutPath ?: return@runCatching null
+            val bounds = RectF()
+            path.computeBounds(bounds, true)
+            bounds
+        }.getOrNull()
+        if (pathBounds != null && pathBounds.width() > dp(8f) && pathBounds.height() > dp(8f) &&
+            pathBounds.width() <= screenWidth / 2f && pathBounds.height() <= dp(80f) &&
+            pathBounds.top in 0f..dp(60f).toFloat() && pathBounds.bottom <= screenHeight / 4f
+        ) {
+            hole.set(
+                pathBounds.left.toInt(),
+                pathBounds.top.toInt(),
+                pathBounds.right.toInt(),
+                pathBounds.bottom.toInt(),
+            )
+            return
+        }
         // Some panels report edge/waterfall cutouts as tall thin rects. Only a
         // small rect hugging the top edge can be the camera hole.
         val candidate = displayHole?.boundingRects.orEmpty()
@@ -248,11 +269,12 @@ internal class IslandWindowController(
         return Rect(left, hole.top - top, left + hole.width(), hole.bottom - top)
     }
 
-    private fun topOffset(): Int = max(0, hole.bottom + dp(4f) - collapsedHeight())
+    private fun topOffset(): Int = max(0, hole.centerY() - collapsedHeight() / 2)
 
     private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(88f)
 
-    private fun collapsedHeight(): Int = hole.height().coerceIn(dp(16f), dp(56f)) + dp(4f)
+    private fun collapsedHeight(): Int =
+        max(hole.width(), hole.height()).coerceIn(dp(16f), dp(56f)) + dp(4f)
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
