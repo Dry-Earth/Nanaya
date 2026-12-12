@@ -9,24 +9,28 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.Drawable
 import android.util.TypedValue
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * The capsule itself. Drawn as a black rounded shape with a faint top
- * highlight; when the window supports cross-window blur the fill is translucent
- * so the blur shows through.
+ * The capsule itself: a pure black pill with a hairline highlight so the
+ * camera hole becomes invisible. Tap expands, horizontal swipe switches the
+ * media session, long press opens the source app.
  */
 @SuppressLint("ViewConstructor")
 internal class IslandCapsuleView(
@@ -39,28 +43,25 @@ internal class IslandCapsuleView(
     internal interface IslandCallbacks {
         fun onTap()
         fun onAction(action: Action)
+        fun onSwipe(forward: Boolean)
     }
 
     private val density = resources.displayMetrics.density
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(1f).toFloat()
     }
 
     private var expansion = 0f
-    private var current: IslandItem? = null
-    private var hole: Rect = Rect()
 
     private val collapsedRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(10f), 0, dp(10f), 0)
     }
-    private val collapsedIcon = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-    }
+    private val collapsedIcon = IconView(context)
     private val collapsedLabel = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
         setTextColor(0xB3FFFFFF.toInt())
@@ -104,15 +105,9 @@ internal class IslandCapsuleView(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    private val previousButton = mediaButton(android.R.drawable.ic_media_previous) {
-        callbacks.onAction(Action.PREV)
-    }
-    private val playButton = mediaButton(android.R.drawable.ic_media_play) {
-        callbacks.onAction(Action.TOGGLE)
-    }
-    private val nextButton = mediaButton(android.R.drawable.ic_media_next) {
-        callbacks.onAction(Action.NEXT)
-    }
+    private val previousButton = iconButton(IconView.Kind.PREV) { callbacks.onAction(Action.PREV) }
+    private val playButton = iconButton(IconView.Kind.PLAY) { callbacks.onAction(Action.TOGGLE) }
+    private val nextButton = iconButton(IconView.Kind.NEXT) { callbacks.onAction(Action.NEXT) }
     private val openButton = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTextColor(0xFFAFC6FF.toInt())
@@ -135,12 +130,38 @@ internal class IslandCapsuleView(
         setPadding(0, dp(3f), 0, 0)
     }
 
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            callbacks.onTap()
+            return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            callbacks.onAction(Action.OPEN)
+        }
+
+        override fun onFling(
+            first: MotionEvent?,
+            second: MotionEvent,
+            velocityX: Float,
+            velocityY: Float,
+        ): Boolean {
+            if (first == null) return false
+            val dx = second.x - first.x
+            val dy = second.y - first.y
+            if (abs(dx) > dp(28f) && abs(dx) > abs(dy) * 1.4f) {
+                callbacks.onSwipe(dx < 0f)
+                return true
+            }
+            return false
+        }
+    })
+
     init {
         setWillNotDraw(false)
-        addView(
-            collapsedRow,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
+        addView(collapsedRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         collapsedRow.addView(collapsedIcon, LinearLayout.LayoutParams(dp(20f), dp(20f)))
         collapsedRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         collapsedRow.addView(collapsedLabel, LinearLayout.LayoutParams(dp(34f), dp(16f)))
@@ -194,16 +215,11 @@ internal class IslandCapsuleView(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
-        setOnClickListener { callbacks.onTap() }
-        setOnLongClickListener {
-            callbacks.onAction(Action.OPEN)
-            true
-        }
+        setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
     }
 
     /** Top edge of the camera hole inside this view; expanded content starts below it. */
     fun setHole(bounds: Rect) {
-        hole = bounds
         expandedPanel.setPadding(dp(14f), bounds.bottom + dp(6f), dp(14f), dp(12f))
     }
 
@@ -228,16 +244,10 @@ internal class IslandCapsuleView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        fillPaint.shader = LinearGradient(
-            0f, 0f, w, h,
-            intArrayOf(0xFF06080B.toInt(), 0xFF0C1016.toInt(), 0xFF06080B.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP,
-        )
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint)
         highlightPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(0x38FFFFFF, 0x0AFFFFFF, 0x00FFFFFF),
+            intArrayOf(0x26FFFFFF, 0x08FFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, 0.35f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -248,25 +258,41 @@ internal class IslandCapsuleView(
     }
 
     fun bind(item: IslandItem) {
-        current = item
-        val bitmap = item.art ?: item.iconRes.takeIf { it != 0 }?.let { drawable(it) }
-        if (bitmap is Bitmap) {
-            collapsedIcon.setImageBitmap(bitmap)
-            artView.setImageBitmap(bitmap)
+        val art = item.art
+        if (art != null) {
+            collapsedIcon.showBitmap(art)
+            artView.setImageBitmap(art)
+            artView.visibility = View.VISIBLE
         } else {
-            collapsedIcon.setImageDrawable(bitmap as? Drawable)
-            artView.setImageDrawable(bitmap as? Drawable)
+            collapsedIcon.showBitmap(null)
+            collapsedIcon.kind = if (item.kind == IslandKind.MEDIA) IconView.Kind.MUSIC else null
+            artView.visibility = View.GONE
         }
-        collapsedIcon.visibility = if (bitmap == null) View.INVISIBLE else View.VISIBLE
+        collapsedIcon.visibility = if (art != null || item.kind == IslandKind.MEDIA) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         collapsedLabel.text = collapsedLabel(item)
         titleView.text = item.title
         subtitleView.text = item.subtitle
         subtitleView.visibility = if (item.subtitle.isBlank()) View.GONE else View.VISIBLE
-        diagnosticsView.text = "来源 · " + when (item.kind) {
-            IslandKind.MEDIA -> "媒体"
-            IslandKind.CHARGING -> "充电"
-            IslandKind.ALARM -> "闹钟"
-            IslandKind.ACTIVITY -> "第三方活动"
+        diagnosticsView.text = buildString {
+            append("来源 · ")
+            append(
+                when (item.kind) {
+                    IslandKind.MEDIA -> "媒体"
+                    IslandKind.CHARGING -> "充电"
+                    IslandKind.ALARM -> "闹钟"
+                    IslandKind.ACTIVITY -> "第三方活动"
+                },
+            )
+            if (item.kind == IslandKind.MEDIA && item.sessionCount > 1) {
+                append(" ")
+                append(item.sessionIndex + 1)
+                append("/")
+                append(item.sessionCount)
+            }
         }
         progressBar.visibility = if (item.progress in 0..100) View.VISIBLE else View.GONE
         progressBar.progress = item.progress.coerceIn(0, 100)
@@ -274,10 +300,7 @@ internal class IslandCapsuleView(
         previousButton.visibility = if (media != null) View.VISIBLE else View.GONE
         nextButton.visibility = if (media != null) View.VISIBLE else View.GONE
         playButton.visibility = if (media != null) View.VISIBLE else View.GONE
-        playButton.setImageResource(
-            if (media?.playing == true) android.R.drawable.ic_media_pause
-            else android.R.drawable.ic_media_play,
-        )
+        playButton.kind = if (media?.playing == true) IconView.Kind.PAUSE else IconView.Kind.PLAY
         openButton.visibility = if (media != null || item.contentIntent != null) {
             View.VISIBLE
         } else {
@@ -301,20 +324,99 @@ internal class IslandCapsuleView(
         IslandKind.ACTIVITY -> if (item.progress in 0..100) "${item.progress}%" else "动态"
     }
 
-    private fun mediaButton(icon: Int, onClick: () -> Unit): ImageButton =
-        ImageButton(context).apply {
-            setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
-            background = null
-            scaleType = ImageView.ScaleType.CENTER
+    private fun iconButton(kind: IconView.Kind, onClick: () -> Unit): IconView =
+        IconView(context).apply {
+            this.kind = kind
             setOnClickListener { onClick() }
         }
 
-    private fun drawable(res: Int): Drawable? = runCatching {
-        context.getDrawable(res)?.mutate()?.apply {
-            setTint(Color.WHITE)
-        }
-    }.getOrNull()
-
     private fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
+
+    /** Crisp vector-style glyphs drawn with a Path; also displays album art. */
+    private class IconView(context: Context) : View(context) {
+        enum class Kind { PREV, PLAY, PAUSE, NEXT, MUSIC }
+
+        var kind: Kind? = null
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        private var bitmap: Bitmap? = null
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            isFilterBitmap = true
+        }
+        private val path = Path()
+        private val source = Rect()
+        private val target = RectF()
+
+        fun showBitmap(value: Bitmap?) {
+            bitmap = value
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val art = bitmap
+            if (art != null && !art.isRecycled) {
+                source.set(0, 0, art.width, art.height)
+                val side = min(w, h)
+                target.set((w - side) / 2f, (h - side) / 2f, (w + side) / 2f, (h + side) / 2f)
+                canvas.drawBitmap(art, source, target, paint)
+                return
+            }
+            val glyph = kind ?: return
+            val s = min(w, h)
+            val cx = w / 2f
+            val cy = h / 2f
+            path.reset()
+            when (glyph) {
+                Kind.PLAY -> {
+                    path.moveTo(cx - s * 0.18f, cy - s * 0.27f)
+                    path.lineTo(cx + s * 0.27f, cy)
+                    path.lineTo(cx - s * 0.18f, cy + s * 0.27f)
+                    path.close()
+                }
+                Kind.PAUSE -> {
+                    val bar = s * 0.10f
+                    path.addRoundRect(cx - s * 0.18f, cy - s * 0.24f, cx - s * 0.18f + bar,
+                        cy + s * 0.24f, bar / 2f, bar / 2f, Path.Direction.CW)
+                    path.addRoundRect(cx + s * 0.08f, cy - s * 0.24f, cx + s * 0.08f + bar,
+                        cy + s * 0.24f, bar / 2f, bar / 2f, Path.Direction.CW)
+                }
+                Kind.PREV -> {
+                    val bar = s * 0.09f
+                    path.addRect(cx - s * 0.28f, cy - s * 0.24f, cx - s * 0.28f + bar,
+                        cy + s * 0.24f, Path.Direction.CW)
+                    path.moveTo(cx - s * 0.15f, cy - s * 0.24f)
+                    path.lineTo(cx + s * 0.26f, cy)
+                    path.lineTo(cx - s * 0.15f, cy + s * 0.24f)
+                    path.close()
+                }
+                Kind.NEXT -> {
+                    val bar = s * 0.09f
+                    path.addRect(cx + s * 0.19f, cy - s * 0.24f, cx + s * 0.19f + bar,
+                        cy + s * 0.24f, Path.Direction.CW)
+                    path.moveTo(cx + s * 0.15f, cy - s * 0.24f)
+                    path.lineTo(cx - s * 0.26f, cy)
+                    path.lineTo(cx + s * 0.15f, cy + s * 0.24f)
+                    path.close()
+                }
+                Kind.MUSIC -> {
+                    path.addCircle(cx - s * 0.09f, cy + s * 0.15f, s * 0.12f, Path.Direction.CW)
+                    path.addRect(cx + s * 0.02f, cy - s * 0.28f, cx + s * 0.08f, cy + s * 0.15f,
+                        Path.Direction.CW)
+                    path.moveTo(cx + s * 0.08f, cy - s * 0.28f)
+                    path.lineTo(cx + s * 0.26f, cy - s * 0.18f)
+                    path.lineTo(cx + s * 0.26f, cy - s * 0.05f)
+                    path.lineTo(cx + s * 0.08f, cy - s * 0.15f)
+                    path.close()
+                }
+            }
+            canvas.drawPath(path, paint)
+        }
+    }
 }
