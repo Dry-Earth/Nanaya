@@ -122,6 +122,7 @@ import io.github.dryearth.Nanaya.ui.screens.AutomationScreen
 import io.github.dryearth.Nanaya.ui.screens.AutostartScreen
 import io.github.dryearth.Nanaya.ui.screens.DiagnosticsScreen
 import io.github.dryearth.Nanaya.ui.screens.DroidspacesScreen
+import io.github.dryearth.Nanaya.ui.screens.PrivacyScreen
 import io.github.dryearth.Nanaya.ui.screens.DomainFirewallScreen
 import io.github.dryearth.Nanaya.ui.screens.LineageScreen
 import io.github.dryearth.Nanaya.ui.screens.MemoryScreen
@@ -369,6 +370,8 @@ fun ButlerApp(
                     MusicScreen(onBack = { closeSub() })
                 } else if (sub == "droidspaces") {
                     DroidspacesScreen(onBack = { closeSub() })
+                } else if (sub == "privacy") {
+                    PrivacyScreen(onBack = { closeSub() })
                 } else {
                     HorizontalPager(
                         state = pagerState,
@@ -400,6 +403,7 @@ fun ButlerApp(
                                 vm,
                                 onOpenSpecial = { sub = "special" },
                                 onOpenDomain = { sub = "domain" },
+                                onOpenPrivacy = { sub = "privacy" },
                             )
                             "tools" -> ToolsScreen(
                                 onBack = { tab = "home" },
