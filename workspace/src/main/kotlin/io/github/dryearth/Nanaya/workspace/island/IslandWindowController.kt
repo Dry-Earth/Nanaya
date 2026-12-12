@@ -269,12 +269,12 @@ internal class IslandWindowController(
         return Rect(left, hole.top - top, left + hole.width(), hole.bottom - top)
     }
 
-    private fun topOffset(): Int = max(0, hole.centerY() - collapsedHeight() / 2)
+    private fun topOffset(): Int = max(0, hole.bottom + dp(3f) - collapsedHeight())
 
     private fun collapsedWidth(): Int = hole.width().coerceAtMost(dp(72f)) + dp(88f)
 
     private fun collapsedHeight(): Int =
-        max(hole.width(), hole.height()).coerceIn(dp(16f), dp(56f)) + dp(4f)
+        max(hole.width(), hole.height()).coerceIn(dp(16f), dp(56f)) + dp(6f)
 
     private fun expandedWidth(): Int {
         val screenWidth = runCatching { wm?.currentWindowMetrics?.bounds?.width() }.getOrNull()
