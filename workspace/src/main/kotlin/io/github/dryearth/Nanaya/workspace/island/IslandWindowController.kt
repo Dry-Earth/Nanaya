@@ -92,6 +92,12 @@ internal class IslandWindowController(
         if (attached) applyExpansion(if (expanded) 1f else 0f)
     }
 
+    fun refreshGeometry() {
+        refreshHole()
+        if (attached) applyExpansion(if (expanded) 1f else 0f)
+        if (attached) view.setHole(holeInView())
+    }
+
     fun capsuleLeft(): Int = hole.centerX() - collapsedWidth() / 2
 
     fun capsuleTop(): Int = topOffset()

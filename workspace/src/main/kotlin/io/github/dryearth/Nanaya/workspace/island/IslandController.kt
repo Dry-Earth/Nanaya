@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -51,6 +52,7 @@ internal class IslandController(private val context: Context) {
     private var started = false
     private var enabled = false
     private var screenOn = true
+    private var landscape = false
 
     private val bubbleWindow = IslandBubbleWindow(
         context,
@@ -150,6 +152,7 @@ internal class IslandController(private val context: Context) {
         val screenFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
         runCatching {
             context.registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -484,6 +487,13 @@ internal class IslandController(private val context: Context) {
 
     private val notificationReceiver = object : BroadcastReceiver() {
         override fun onReceive(receiverContext: Context, intent: Intent) {
+            if (intent.action == IslandNotificationContract.ACTION_CLEAR_ALL) {
+                if (notifications.isNotEmpty()) {
+                    notifications.clear()
+                    render()
+                }
+                return
+            }
             val key = intent.getStringExtra(IslandNotificationContract.EXTRA_KEY) ?: return
             if (intent.action == IslandNotificationContract.ACTION_CLEAR) {
                 if (notifications.remove(key) != null) render()
@@ -572,14 +582,24 @@ internal class IslandController(private val context: Context) {
         fun live(item: IslandItem?): Boolean =
             item != null && (item.expiresAt == 0L || item.expiresAt > now)
         val liveNotifications = notifications.values.filter { live(it) }
+        val promoted = liveNotifications
+            .filter { it.priority == IslandNotificationContract.RANK_PROMOTED }
+            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
         val navigation = liveNotifications
             .filter { it.priority == IslandNotificationContract.RANK_NAVIGATION }
             .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
         val secondaryNotification = liveNotifications
             .filter { it.priority > IslandNotificationContract.RANK_NAVIGATION }
             .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        val base = listOfNotNull(activity, navigation, mediaItem, secondaryNotification, charging, alarm)
-            .filter { live(it) }
+        val base = listOfNotNull(
+            activity,
+            promoted,
+            navigation,
+            mediaItem,
+            secondaryNotification,
+            charging,
+            alarm,
+        ).filter { live(it) }
         val pinned = swapKey
         if (pinned == null) return base
         val index = base.indexOfFirst { it.key == pinned }
@@ -601,7 +621,7 @@ internal class IslandController(private val context: Context) {
     }
 
     private fun render() {
-        if (!enabled || !screenOn) return
+        if (!enabled || !screenOn || landscape) return
         val items = orderedItems()
         val item = items.firstOrNull()
         if (item == null) {
@@ -767,8 +787,29 @@ internal class IslandController(private val context: Context) {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
+    private fun applyOrientation() {
+        val next = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (next == landscape) return
+        landscape = next
+        if (next) {
+            window.hide()
+            bubbleWindow.hide()
+            bubbleKey = null
+            bubbleItem = null
+            shownKey = null
+            renderedItem = null
+        } else {
+            window.refreshGeometry()
+            render()
+        }
+    }
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(receiverContext: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
+                applyOrientation()
+                return
+            }
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 screenOn = false
                 handler.removeCallbacks(ticker)
