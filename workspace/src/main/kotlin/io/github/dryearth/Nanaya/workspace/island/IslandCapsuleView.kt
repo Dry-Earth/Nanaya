@@ -48,11 +48,9 @@ internal class IslandCapsuleView(
         style = Paint.Style.STROKE
         strokeWidth = dp(1f).toFloat()
     }
-    private val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
 
     private var expansion = 0f
     private var current: IslandItem? = null
-    private var blurActive = false
     private var hole: Rect = Rect()
 
     private val collapsedRow = LinearLayout(context).apply {
@@ -203,11 +201,6 @@ internal class IslandCapsuleView(
         }
     }
 
-    fun setBlurActive(active: Boolean) {
-        blurActive = active
-        invalidate()
-    }
-
     /** Top edge of the camera hole inside this view; expanded content starts below it. */
     fun setHole(bounds: Rect) {
         hole = bounds
@@ -235,30 +228,13 @@ internal class IslandCapsuleView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        fillPaint.shader = if (blurActive) {
-            LinearGradient(
-                0f, 0f, w, h,
-                intArrayOf(0xB3050709.toInt(), 0x99090C11.toInt(), 0xB3050709.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        } else {
-            LinearGradient(
-                0f, 0f, w, h,
-                intArrayOf(0xFF06080B.toInt(), 0xFF0C1016.toInt(), 0xFF06080B.toInt()),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
+        fillPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(0xFF06080B.toInt(), 0xFF0C1016.toInt(), 0xFF06080B.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint)
-        // Punch the camera area back to pure black so the hole never looks lifted.
-        if (expansion < 0.35f && hole.width() > 0) {
-            canvas.drawRoundRect(
-                hole.left.toFloat(), hole.top.toFloat(),
-                hole.right.toFloat(), hole.bottom.toFloat(),
-                hole.height() / 2f, hole.height() / 2f, holePaint,
-            )
-        }
         highlightPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
             intArrayOf(0x38FFFFFF, 0x0AFFFFFF, 0x00FFFFFF),
