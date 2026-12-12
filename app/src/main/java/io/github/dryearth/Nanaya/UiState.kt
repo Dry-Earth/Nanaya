@@ -6,6 +6,7 @@ import io.github.dryearth.Nanaya.data.AppDetail
 import io.github.dryearth.Nanaya.data.AppDrain
 import io.github.dryearth.Nanaya.data.AppEntry
 import io.github.dryearth.Nanaya.data.AutostartApp
+import io.github.dryearth.Nanaya.data.BootStart
 import io.github.dryearth.Nanaya.data.ChatMessage
 import io.github.dryearth.Nanaya.data.PerfPreset
 import io.github.dryearth.Nanaya.data.PerfSnapshot
@@ -74,10 +75,12 @@ data class ChatUiState(
 data class AutostartUiState(
     val loading: Boolean = true,
     val items: List<AutostartApp> = emptyList(),
+    val bootStarts: List<BootStart> = emptyList(),
     val query: String = "",
     val onlyUser: Boolean = true,
     val onlyEnabled: Boolean = false,
     val busy: String? = null,
+    val batchBusy: Boolean = false,
     val toast: String? = null,
 )
 

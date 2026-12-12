@@ -91,6 +91,14 @@ data class AutostartApp(
     val backgroundRestricted: Boolean,
 )
 
+/** 本次开机后实际启动过的第三方进程。 */
+data class BootStart(
+    val pkg: String,
+    val label: String,
+    /** 开机后多少毫秒启动。 */
+    val startedAfterBootMs: Long,
+)
+
 data class PermissionRow(
     val name: String,
     val label: String,

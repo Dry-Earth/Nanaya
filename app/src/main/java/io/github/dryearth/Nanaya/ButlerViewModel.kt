@@ -750,8 +750,10 @@ class ButlerViewModel(app: Application) : AndroidViewModel(app) {
     fun loadAutostart() {
         _autostart.update { it.copy(loading = true) }
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { appRepo.autostartApps() }
-            _autostart.update { it.copy(loading = false, items = list) }
+            val (list, booted) = withContext(Dispatchers.IO) {
+                appRepo.autostartApps() to appRepo.bootStarts()
+            }
+            _autostart.update { it.copy(loading = false, items = list, bootStarts = booted) }
         }
     }
 
@@ -813,6 +815,15 @@ class ButlerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearAutostartToast() = _autostart.update { it.copy(toast = null) }
+
+    fun disableAllAutostart() {
+        _autostart.update { it.copy(batchBusy = true) }
+        viewModelScope.launch {
+            val (_, message) = withContext(Dispatchers.IO) { appRepo.disableAllAutostart() }
+            _autostart.update { it.copy(batchBusy = false, toast = message) }
+            loadAutostart()
+        }
+    }
 
     // ---------------- AI ----------------
 
