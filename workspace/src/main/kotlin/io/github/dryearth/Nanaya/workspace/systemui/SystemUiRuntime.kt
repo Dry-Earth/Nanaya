@@ -22,6 +22,7 @@ import io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigClient
 import io.github.dryearth.Nanaya.workspace.config.WorkspaceConfigContract
 import io.github.dryearth.Nanaya.workspace.config.WorkspaceTopConfig
 import io.github.dryearth.Nanaya.workspace.framework.TaskSurfaceCompat
+import io.github.dryearth.Nanaya.workspace.island.IslandController
 import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
 import io.github.dryearth.Nanaya.workspace.task.MainTaskPresentationCoordinator
 import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
@@ -39,6 +40,7 @@ object SystemUiRuntime {
     private lateinit var windowController: WorkspaceWindowController
     private lateinit var workspaceController: WorkspaceController
     private lateinit var fourFingerGestures: FourFingerGestureController
+    private lateinit var islandController: IslandController
     private val lifecycleHandler = Handler(Looper.getMainLooper())
     private val configExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NanayaWorkspace-WorkspaceConfig").apply { isDaemon = true }
@@ -82,6 +84,7 @@ object SystemUiRuntime {
                     windowController.setNavigationButtonsEnabled(workspaceConfig.navigationButtonsEnabled)
                 }
                 if (::fourFingerGestures.isInitialized) fourFingerGestures.updateConfig(workspaceConfig)
+                if (::islandController.isInitialized) islandController.setEnabled(workspaceConfig.islandEnabled)
             }
             WorkspaceLog.info(
                 "workspace_config",
@@ -89,7 +92,8 @@ object SystemUiRuntime {
                     "slotBackgroundSwipe=${workspaceConfig.slotBackgroundSwipeEnabled} " +
                     "autoMinimizeMain=${workspaceConfig.autoMinimizeMainOnTopAppSwitch} " +
                     "navigationButtons=${workspaceConfig.navigationButtonsEnabled} " +
-                    "blockSystemDragShare=${workspaceConfig.blockSystemDragShareEnabled}",
+                    "blockSystemDragShare=${workspaceConfig.blockSystemDragShareEnabled} " +
+                    "island=${workspaceConfig.islandEnabled}",
             )
         }
     }
@@ -213,6 +217,8 @@ object SystemUiRuntime {
                 canChangeWorkspace = { !workspaceController.isSuspended() },
                 requestWorkspace = ::setWorkspaceFromPinchGesture,
             )
+            islandController = IslandController(applicationContext)
+            islandController.start()
 
             val filter = IntentFilter().apply {
                 addAction(TriggerBroadcastContract.ACTION_TOGGLE_WORKSPACE)

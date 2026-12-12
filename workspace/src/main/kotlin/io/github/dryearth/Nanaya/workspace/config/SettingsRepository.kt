@@ -19,6 +19,7 @@ class SettingsRepository(private val context: Context) {
         val fourFingerGestureBlacklist: Set<String> = emptySet(),
         val blockSystemDragShareEnabled: Boolean = WorkspaceConfigContract.DEFAULT_BLOCK_SYSTEM_DRAG_SHARE_ENABLED,
         val returnAfterSharingEnabled: Boolean = WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
+        val islandEnabled: Boolean = true,
     )
 
     fun topBarSettings(): TopBarSettings = TopBarSettings(
@@ -43,6 +44,7 @@ class SettingsRepository(private val context: Context) {
             WorkspaceConfigContract.DEFAULT_BLOCK_SYSTEM_DRAG_SHARE_ENABLED),
         returnAfterSharingEnabled = preferences.getBoolean(KEY_RETURN_AFTER_SHARING_ENABLED,
             WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED),
+        islandEnabled = preferences.getBoolean(KEY_ISLAND_ENABLED, true),
     )
 
     fun setFourFingerGestureEnabled(enabled: Boolean) {
@@ -97,6 +99,11 @@ class SettingsRepository(private val context: Context) {
         notifyTopContentChanged()
     }
 
+    fun setIslandEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_ENABLED, enabled).apply()
+        notifyTopContentChanged()
+    }
+
     private fun notifyTopContentChanged() {
         context.sendBroadcast(android.content.Intent(WorkspaceConfigContract.ACTION_CHANGED)
             .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
@@ -132,6 +139,7 @@ class SettingsRepository(private val context: Context) {
         const val KEY_FOUR_FINGER_GESTURE_BLACKLIST = "four_finger_gesture_blacklist"
         const val KEY_BLOCK_SYSTEM_DRAG_SHARE_ENABLED = "block_system_drag_share_enabled"
         const val KEY_RETURN_AFTER_SHARING_ENABLED = "return_after_sharing_enabled"
+        const val KEY_ISLAND_ENABLED = "island_enabled"
         const val COMPONENT_SEPARATOR = "\n"
         const val MAX_TOP_APPS = 36
     }

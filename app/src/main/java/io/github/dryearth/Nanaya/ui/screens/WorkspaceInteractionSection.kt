@@ -1,7 +1,11 @@
 package io.github.dryearth.Nanaya.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -10,12 +14,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.dryearth.Nanaya.ui.components.ActionButton
 import io.github.dryearth.Nanaya.ui.components.GlassPanel
 import io.github.dryearth.Nanaya.ui.components.SectionHeader
 import io.github.dryearth.Nanaya.ui.theme.Glass
 import io.github.dryearth.Nanaya.workspace.WorkspaceSettings
 import io.github.dryearth.Nanaya.workspace.config.SettingsRepository
+import io.github.dryearth.Nanaya.workspace.island.IslandActivityContract
 
 @Composable
 internal fun WorkspaceInteractionSection(
@@ -23,6 +31,7 @@ internal fun WorkspaceInteractionSection(
     settings: WorkspaceSettings,
     onChanged: () -> Unit,
 ) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader("交互", "手势、窗口动画与导航")
         GlassPanel {
@@ -57,6 +66,21 @@ internal fun WorkspaceInteractionSection(
             ToggleRow("分享后返回工作台", "从工作台分享内容后自动回来", state.returnAfterSharingEnabled) {
                 settings.setReturnAfterSharingEnabled(it)
                 onChanged()
+            }
+            ToggleRow("灵动岛", "顶部黑色胶囊显示媒体、充电和第三方活动", state.islandEnabled) {
+                settings.setIslandEnabled(it)
+                onChanged()
+            }
+            ActionButton("发送测试活动", modifier = Modifier.fillMaxWidth()) {
+                context.sendBroadcast(
+                    Intent(IslandActivityContract.ACTION_PUBLISH)
+                        .setPackage(context.packageName)
+                        .putExtra(IslandActivityContract.EXTRA_ID, "nanaya-test")
+                        .putExtra(IslandActivityContract.EXTRA_TITLE, "灵动岛测试")
+                        .putExtra(IslandActivityContract.EXTRA_SUBTITLE, "来自 Nanaya 工作台")
+                        .putExtra(IslandActivityContract.EXTRA_TTL_MS, 15_000L),
+                )
+                Toast.makeText(context, "已发送测试活动", Toast.LENGTH_SHORT).show()
             }
             var swap by remember(state.swapAnimationDurationMs) {
                 mutableFloatStateOf(state.swapAnimationDurationMs.toFloat())

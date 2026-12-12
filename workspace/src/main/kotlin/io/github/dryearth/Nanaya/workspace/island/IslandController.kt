@@ -1,0 +1,481 @@
+package io.github.dryearth.Nanaya.workspace.island
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.format.DateFormat
+import io.github.dryearth.Nanaya.workspace.logging.WorkspaceLog
+import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
+import java.util.Date
+
+/**
+ * Aggregates what should be on the island and keeps the window in sync.
+ *
+ * All work runs on the main looper because SystemUI callbacks and window
+ * updates are main-thread bound. Sources are event driven; the only ticker is
+ * one second while something is visible.
+ */
+internal class IslandController(private val context: Context) {
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val window = IslandWindowController(
+        context,
+        object : IslandCapsuleView.IslandCallbacks {
+            override fun onTap() = onUserTap()
+            override fun onAction(action: IslandCapsuleView.Action) = onUserAction(action)
+        },
+    )
+
+    private var started = false
+    private var enabled = false
+    private var screenOn = true
+
+    private var mediaController: MediaController? = null
+    private var mediaItem: IslandItem? = null
+    private var activity: IslandItem? = null
+    private var charging: IslandItem? = null
+    private var alarm: IslandItem? = null
+    private var shownKey: String? = null
+    private var batteryPercent = -1
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!enabled || !screenOn) return
+            expire()
+            refreshMediaProgress()
+            render()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+
+    fun start() {
+        if (started) return
+        started = true
+        registerSources()
+        refreshAlarm()
+    }
+
+    fun setEnabled(value: Boolean) {
+        if (enabled == value) return
+        enabled = value
+        if (!value) {
+            handler.removeCallbacks(ticker)
+            window.hide()
+            shownKey = null
+        } else {
+            handler.post(ticker)
+            render()
+        }
+    }
+
+    private fun registerSources() {
+        runCatching {
+            val manager = context.getSystemService(MediaSessionManager::class.java)
+            manager?.addOnActiveSessionsChangedListener(sessionsListener, null)
+            onSessions(manager?.getActiveSessions(null).orEmpty())
+        }.onFailure {
+            WorkspaceLog.warn("island", "Media sessions unavailable", it)
+        }
+
+        val powerFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+        }
+        runCatching {
+            val sticky = context.registerReceiver(powerReceiver, powerFilter, Context.RECEIVER_EXPORTED)
+            if (sticky != null) powerReceiver.onReceive(context, sticky)
+        }.onFailure { WorkspaceLog.warn("island", "Power receiver unavailable", it) }
+
+        val alarmFilter = IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+        runCatching {
+            context.registerReceiver(alarmReceiver, alarmFilter, Context.RECEIVER_EXPORTED)
+        }.onFailure { WorkspaceLog.warn("island", "Alarm receiver unavailable", it) }
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            context.registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+        }.onFailure { WorkspaceLog.warn("island", "Screen receiver unavailable", it) }
+
+        val activityFilter = IntentFilter().apply {
+            addAction(IslandActivityContract.ACTION_SYNC)
+            addAction(IslandActivityContract.ACTION_CLEAR)
+        }
+        runCatching {
+            context.registerReceiver(
+                activityReceiver,
+                activityFilter,
+                TriggerBroadcastContract.CONTROL_PERMISSION,
+                null,
+                Context.RECEIVER_EXPORTED,
+            )
+        }.onFailure { WorkspaceLog.warn("island", "Activity receiver unavailable", it) }
+    }
+
+    // ---------------- media ----------------
+
+    private val sessionsListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            handler.post { onSessions(controllers.orEmpty()) }
+        }
+
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            handler.post { refreshMedia() }
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            handler.post { refreshMedia() }
+        }
+
+        override fun onSessionDestroyed() {
+            handler.post {
+                mediaController = null
+                mediaItem = null
+                render()
+            }
+        }
+    }
+
+    private fun onSessions(controllers: List<MediaController>) {
+        val chosen = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: controllers.firstOrNull { it.metadata != null && it.playbackState?.state == PlaybackState.STATE_BUFFERING }
+        if (chosen?.sessionToken != mediaController?.sessionToken) {
+            runCatching { mediaController?.unregisterCallback(mediaCallback) }
+            mediaController = chosen
+            runCatching { chosen?.registerCallback(mediaCallback, handler) }
+        }
+        refreshMedia()
+    }
+
+    private fun refreshMedia() {
+        val controller = mediaController
+        if (controller == null) {
+            mediaItem = null
+            render()
+            return
+        }
+        val state = controller.playbackState
+        val playing = state?.state == PlaybackState.STATE_PLAYING ||
+            state?.state == PlaybackState.STATE_BUFFERING
+        if (!playing) {
+            mediaItem = null
+            render()
+            return
+        }
+        val metadata = controller.metadata
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?.takeIf { it.isNotBlank() }
+            ?: labelOf(controller.packageName)
+        val subtitle = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?.takeIf { it.isNotBlank() }
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val position = positionOf(state)
+        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val progress = if (duration > 0L) ((position * 100) / duration).toInt() else -1
+        mediaItem = IslandItem(
+            kind = IslandKind.MEDIA,
+            key = "media:${controller.packageName}",
+            title = title,
+            subtitle = subtitle,
+            progress = progress.coerceIn(-1, 100),
+            art = art,
+            iconRes = if (art == null) android.R.drawable.ic_media_play else 0,
+            contentIntent = controller.sessionActivity,
+            media = IslandMedia(playing, position, duration),
+        )
+        render()
+    }
+
+    private fun refreshMediaProgress() {
+        val item = mediaItem ?: return
+        val controller = mediaController ?: return
+        val state = controller.playbackState ?: return
+        if (state.state != PlaybackState.STATE_PLAYING) return
+        val position = positionOf(state)
+        val duration = item.media?.durationMs ?: 0L
+        if (duration <= 0L) return
+        val progress = ((position * 100) / duration).toInt().coerceIn(0, 100)
+        if (progress != item.progress) {
+            mediaItem = item.copy(progress = progress, media = item.media?.copy(positionMs = position))
+            window.updateProgress(progress)
+        }
+    }
+
+    private fun positionOf(state: PlaybackState?): Long {
+        if (state == null) return 0L
+        val base = state.position
+        if (state.state != PlaybackState.STATE_PLAYING) return base
+        val elapsed = SystemClock.elapsedRealtime() - state.lastPositionUpdateTime
+        return (base + elapsed).coerceAtLeast(0L)
+    }
+
+    // ---------------- power ----------------
+
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                    if (level >= 0 && scale > 0) {
+                        batteryPercent = (level * 100 / scale).coerceIn(0, 100)
+                        charging = charging?.copy(
+                            title = "$batteryPercent%",
+                            progress = batteryPercent,
+                        )
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> showCharging()
+            }
+        }
+    }
+
+    private fun showCharging() {
+        val percent = batteryPercent.takeIf { it >= 0 } ?: return
+        charging = IslandItem(
+            kind = IslandKind.CHARGING,
+            key = "charging",
+            title = "$percent%",
+            subtitle = "正在充电",
+            progress = percent,
+            iconRes = android.R.drawable.ic_lock_idle_charging,
+            expiresAt = SystemClock.elapsedRealtime() + 4_000L,
+        )
+        render()
+    }
+
+    // ---------------- alarm ----------------
+
+    private val alarmReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            refreshAlarm()
+        }
+    }
+
+    private fun refreshAlarm() {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val clock = runCatching { manager?.nextAlarmClock }.getOrNull()
+        val triggerAt = clock?.triggerTime ?: 0L
+        val remain = triggerAt - System.currentTimeMillis()
+        alarm = if (remain in 1..MAX_ALARM_LEAD_MS) {
+            IslandItem(
+                kind = IslandKind.ALARM,
+                key = "alarm",
+                title = DateFormat.getTimeFormat(context).format(Date(triggerAt)),
+                subtitle = "闹钟",
+                iconRes = android.R.drawable.ic_lock_idle_alarm,
+                expiresAt = SystemClock.elapsedRealtime() + remain,
+            )
+        } else {
+            null
+        }
+        render()
+    }
+
+    // ---------------- third party ----------------
+
+    private val activityReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            when (intent.action) {
+                IslandActivityContract.ACTION_SYNC -> {
+                    val item = parseActivity(intent) ?: return
+                    activity = item
+                    render()
+                }
+                IslandActivityContract.ACTION_CLEAR -> {
+                    val id = intent.getStringExtra(IslandActivityContract.EXTRA_ID)
+                    if (id == null || activity?.key == "activity:$id") {
+                        activity = null
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun parseActivity(intent: Intent): IslandItem? {
+        val id = intent.getStringExtra(IslandActivityContract.EXTRA_ID)
+            ?.take(64)?.takeIf { it.isNotBlank() } ?: return null
+        val title = intent.getStringExtra(IslandActivityContract.EXTRA_TITLE)
+            ?.take(IslandActivityContract.MAX_TITLE_LENGTH)?.takeIf { it.isNotBlank() } ?: return null
+        val subtitle = intent.getStringExtra(IslandActivityContract.EXTRA_SUBTITLE)
+            ?.take(IslandActivityContract.MAX_SUBTITLE_LENGTH).orEmpty()
+        val pkg = intent.getStringExtra(IslandActivityContract.EXTRA_PACKAGE).orEmpty()
+        val ttl = IslandActivityContract.clampTtl(
+            intent.getLongExtra(IslandActivityContract.EXTRA_TTL_MS, IslandActivityContract.DEFAULT_TTL_MS),
+        )
+        val art = decodeIcon(intent) ?: appIcon(pkg)
+        val contentIntent = runCatching {
+            intent.getParcelableExtra(
+                IslandActivityContract.EXTRA_CONTENT_INTENT,
+                PendingIntent::class.java,
+            )
+        }.getOrNull()
+        return IslandItem(
+            kind = IslandKind.ACTIVITY,
+            key = "activity:$id",
+            title = title,
+            subtitle = subtitle,
+            progress = intent.getIntExtra(IslandActivityContract.EXTRA_PROGRESS, -1).coerceIn(-1, 100),
+            art = art,
+            accent = intent.getIntExtra(IslandActivityContract.EXTRA_ACCENT, 0),
+            contentIntent = contentIntent,
+            expiresAt = SystemClock.elapsedRealtime() + ttl,
+        )
+    }
+
+    private fun decodeIcon(intent: Intent): Bitmap? = runCatching {
+        val bytes = intent.getByteArrayExtra(IslandActivityContract.EXTRA_ICON) ?: return null
+        if (bytes.isEmpty() || bytes.size > IslandActivityContract.MAX_ICON_BYTES) return null
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+
+    private fun appIcon(pkg: String): Bitmap? {
+        if (pkg.isBlank()) return null
+        return runCatching {
+            val drawable = context.packageManager.getApplicationIcon(pkg)
+            drawableToBitmap(drawable)
+        }.getOrNull()
+    }
+
+    private fun drawableToBitmap(drawable: Drawable): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+        val size = dp(96f)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    // ---------------- presentation ----------------
+
+    private fun pick(): IslandItem? {
+        val now = SystemClock.elapsedRealtime()
+        return listOf(activity, mediaItem, charging, alarm)
+            .firstOrNull { it != null && (it.expiresAt == 0L || it.expiresAt > now) }
+    }
+
+    private fun expire() {
+        val now = SystemClock.elapsedRealtime()
+        if (activity?.expiresAt?.let { it > 0L && now > it } == true) activity = null
+        if (charging?.expiresAt?.let { it > 0L && now > it } == true) charging = null
+        if (alarm?.expiresAt?.let { it > 0L && now > it } == true) alarm = null
+    }
+
+    private fun render() {
+        if (!enabled || !screenOn) return
+        val item = pick()
+        if (item == null) {
+            if (shownKey != null) {
+                window.hide()
+                shownKey = null
+            }
+            return
+        }
+        val isNew = shownKey != item.key || !window.isAttached()
+        val wasExpanded = window.isExpanded()
+        if (isNew) {
+            window.show(item)
+            shownKey = item.key
+            if (wasExpanded && !window.isExpanded()) window.toggle()
+            scheduleAutoCollapse()
+        } else {
+            window.update(item)
+        }
+    }
+
+    private fun onUserTap() {
+        if (!enabled) return
+        window.toggle()
+        scheduleAutoCollapse()
+    }
+
+    private fun scheduleAutoCollapse() {
+        handler.removeCallbacks(autoCollapse)
+        if (window.isExpanded()) handler.postDelayed(autoCollapse, 8_000L)
+    }
+
+    private val autoCollapse = Runnable { window.collapse() }
+
+    private fun onUserAction(action: IslandCapsuleView.Action) {
+        when (action) {
+            IslandCapsuleView.Action.PREV ->
+                runCatching { mediaController?.transportControls?.skipToPrevious() }
+            IslandCapsuleView.Action.NEXT ->
+                runCatching { mediaController?.transportControls?.skipToNext() }
+            IslandCapsuleView.Action.TOGGLE -> {
+                val state = mediaController?.playbackState?.state
+                if (state == PlaybackState.STATE_PLAYING) {
+                    runCatching { mediaController?.transportControls?.pause() }
+                } else {
+                    runCatching { mediaController?.transportControls?.play() }
+                }
+            }
+            IslandCapsuleView.Action.OPEN -> {
+                val target = pick()?.contentIntent ?: mediaController?.sessionActivity
+                runCatching { target?.send() }
+                window.collapse()
+            }
+            IslandCapsuleView.Action.CLOSE -> {
+                window.collapse()
+                if (pick()?.kind != IslandKind.MEDIA) {
+                    activity = null
+                    charging = null
+                    render()
+                }
+            }
+        }
+        scheduleAutoCollapse()
+    }
+
+    private fun labelOf(pkg: String): String = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                screenOn = false
+                handler.removeCallbacks(ticker)
+                window.removeForScreenOff()
+            } else if (intent.action == Intent.ACTION_SCREEN_ON) {
+                screenOn = true
+                refreshAlarm()
+                window.restoreForScreenOn()
+                handler.removeCallbacks(ticker)
+                handler.post(ticker)
+            }
+        }
+    }
+
+    private fun dp(value: Float): Int = (value * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+    private companion object {
+        const val MAX_ALARM_LEAD_MS = 60L * 60_000L
+    }
+}
