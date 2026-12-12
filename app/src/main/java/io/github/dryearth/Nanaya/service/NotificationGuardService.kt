@@ -33,10 +33,15 @@ class NotificationGuardService : NotificationListenerService() {
         runCatching {
             AdbPairingBus.publish(AdbPairingBus.textOf(sbn.notification))
         }
+        runCatching { NotificationIslandRelay.onPosted(this, sbn) }
         val channel = sbn.notification.channelId ?: return
         if (Prefs(this).blockedChannels().contains("${sbn.packageName}|$channel")) {
             runCatching { cancelNotification(sbn.key) }
         }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        runCatching { NotificationIslandRelay.onRemoved(this, sbn) }
     }
 
     fun channelsFor(pkg: String): List<NotificationChannel> = runCatching {

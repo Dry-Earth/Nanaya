@@ -313,6 +313,7 @@ internal class IslandCapsuleView(
                     IslandKind.CHARGING -> "充电"
                     IslandKind.ALARM -> "闹钟"
                     IslandKind.ACTIVITY -> "第三方活动"
+                    IslandKind.NOTIFICATION -> "通知"
                 },
             )
             if (item.kind == IslandKind.MEDIA && item.sessionCount > 1) {
@@ -341,6 +342,7 @@ internal class IslandCapsuleView(
         IslandKind.CHARGING -> item.title
         IslandKind.ALARM -> item.title
         IslandKind.ACTIVITY -> if (item.progress in 0..100) "${item.progress}%" else "动态"
+        IslandKind.NOTIFICATION -> if (item.progress in 0..100) "${item.progress}%" else "通知"
     }
 
     private fun iconButton(kind: IconView.Kind, onClick: () -> Unit): IconView =

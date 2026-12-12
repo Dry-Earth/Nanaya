@@ -58,6 +58,7 @@ internal class IslandController(private val context: Context) {
     private val currentMedia: MediaController?
         get() = mediaControllers.getOrNull(mediaIndex)
     private var mediaItem: IslandItem? = null
+    private val notifications = LinkedHashMap<String, IslandItem>()
     private var activity: IslandItem? = null
     private var charging: IslandItem? = null
     private var alarm: IslandItem? = null
@@ -69,6 +70,7 @@ internal class IslandController(private val context: Context) {
             if (!enabled || !screenOn) return
             expire()
             refreshMediaProgress()
+            tickChronometer()
             render()
             handler.postDelayed(this, 1_000L)
         }
@@ -138,6 +140,20 @@ internal class IslandController(private val context: Context) {
                 Context.RECEIVER_EXPORTED,
             )
         }.onFailure { WorkspaceLog.warn("island", "Activity receiver unavailable", it) }
+
+        val notificationFilter = IntentFilter().apply {
+            addAction(IslandNotificationContract.ACTION_SYNC)
+            addAction(IslandNotificationContract.ACTION_CLEAR)
+        }
+        runCatching {
+            context.registerReceiver(
+                notificationReceiver,
+                notificationFilter,
+                TriggerBroadcastContract.CONTROL_PERMISSION,
+                null,
+                Context.RECEIVER_EXPORTED,
+            )
+        }.onFailure { WorkspaceLog.warn("island", "Notification receiver unavailable", it) }
     }
 
     // ---------------- media ----------------
@@ -434,12 +450,105 @@ internal class IslandController(private val context: Context) {
         return bitmap
     }
 
+    // ---------------- notifications ----------------
+
+    private val notificationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            val key = intent.getStringExtra(IslandNotificationContract.EXTRA_KEY) ?: return
+            if (intent.action == IslandNotificationContract.ACTION_CLEAR) {
+                if (notifications.remove(key) != null) render()
+                return
+            }
+            val item = parseNotification(intent, key) ?: return
+            notifications[key] = item
+            while (notifications.size > MAX_NOTIFICATIONS) {
+                val oldest = notifications.entries.minByOrNull { it.value.startsAt } ?: break
+                notifications.remove(oldest.key)
+            }
+            render()
+        }
+    }
+
+    private fun parseNotification(intent: Intent, rawKey: String): IslandItem? {
+        val title = intent.getStringExtra(IslandNotificationContract.EXTRA_TITLE)
+            ?.take(64)?.trim().orEmpty()
+        val text = intent.getStringExtra(IslandNotificationContract.EXTRA_TEXT)
+            ?.take(120)?.trim().orEmpty()
+        if (title.isEmpty() && text.isEmpty()) return null
+        val pkg = intent.getStringExtra(IslandNotificationContract.EXTRA_PACKAGE).orEmpty()
+        val max = intent.getIntExtra(IslandNotificationContract.EXTRA_PROGRESS_MAX, 0)
+        val progress = intent.getIntExtra(IslandNotificationContract.EXTRA_PROGRESS, -1)
+        val value = if (max > 0 && progress >= 0) ((progress.toLong() * 100) / max).toInt() else -1
+        val ongoing = intent.getBooleanExtra(IslandNotificationContract.EXTRA_ONGOING, false)
+        val rank = intent.getIntExtra(
+            IslandNotificationContract.EXTRA_RANK,
+            IslandNotificationContract.RANK_ONGOING,
+        )
+        val whenValue = intent.getLongExtra(IslandNotificationContract.EXTRA_WHEN, 0L)
+        val chronometer = intent.getBooleanExtra(IslandNotificationContract.EXTRA_CHRONOMETER, false)
+        val countDown = intent.getBooleanExtra(IslandNotificationContract.EXTRA_COUNT_DOWN, false)
+        val contentIntent = runCatching {
+            intent.getParcelableExtra(
+                IslandNotificationContract.EXTRA_CONTENT_INTENT,
+                PendingIntent::class.java,
+            )
+        }.getOrNull()
+        val base = if (chronometer && whenValue > 0L) whenValue else 0L
+        return IslandItem(
+            kind = IslandKind.NOTIFICATION,
+            key = "notification:$rawKey",
+            title = title.ifEmpty { labelOf(pkg) },
+            subtitle = if (base > 0L) clockText(base, countDown) else text,
+            progress = value.coerceIn(-1, 100),
+            art = appIcon(pkg),
+            contentIntent = contentIntent,
+            priority = rank,
+            chronometerBase = base,
+            chronometerCountDown = countDown,
+            expiresAt = if (ongoing) 0L else SystemClock.elapsedRealtime() + 10_000L,
+        )
+    }
+
+    private fun clockText(base: Long, countDown: Boolean): String {
+        val delta = if (countDown) base - System.currentTimeMillis() else System.currentTimeMillis() - base
+        val seconds = (delta / 1000L).coerceAtLeast(0L)
+        val h = seconds / 3600L
+        val m = (seconds % 3600L) / 60L
+        val s = seconds % 60L
+        return if (h > 0L) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    private fun tickChronometer() {
+        if (notifications.isEmpty()) return
+        notifications.entries.toList().forEach { (rawKey, item) ->
+            if (item.chronometerBase <= 0L) return@forEach
+            val text = clockText(item.chronometerBase, item.chronometerCountDown)
+            if (text == item.subtitle) return@forEach
+            val updated = item.copy(subtitle = text)
+            notifications[rawKey] = updated
+            if (shownKey == updated.key) window.update(updated)
+        }
+    }
+
     // ---------------- presentation ----------------
 
     private fun pick(): IslandItem? {
         val now = SystemClock.elapsedRealtime()
-        return listOf(activity, mediaItem, charging, alarm)
-            .firstOrNull { it != null && (it.expiresAt == 0L || it.expiresAt > now) }
+        fun live(item: IslandItem?): Boolean =
+            item != null && (item.expiresAt == 0L || item.expiresAt > now)
+        val liveNotifications = notifications.values.filter(::live)
+        val navigation = liveNotifications
+            .filter { it.priority == IslandNotificationContract.RANK_NAVIGATION }
+            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
+        val secondary = liveNotifications
+            .filter { it.priority > IslandNotificationContract.RANK_NAVIGATION }
+            .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
+        return listOf(activity, navigation, mediaItem, secondary, charging, alarm)
+            .firstOrNull(::live)
     }
 
     private fun expire() {
@@ -447,6 +556,7 @@ internal class IslandController(private val context: Context) {
         if (activity?.expiresAt?.let { it > 0L && now > it } == true) activity = null
         if (charging?.expiresAt?.let { it > 0L && now > it } == true) charging = null
         if (alarm?.expiresAt?.let { it > 0L && now > it } == true) alarm = null
+        notifications.entries.removeAll { it.value.expiresAt in 1L..now }
     }
 
     private fun render() {
@@ -529,16 +639,23 @@ internal class IslandController(private val context: Context) {
             }
             IslandCapsuleView.Action.CLOSE -> {
                 val item = pick()
-                if (item?.kind == IslandKind.MEDIA) {
-                    currentMedia?.let { controller ->
-                        runCatching { controller.transportControls?.stop() }
-                        removeMedia(controller)
+                when {
+                    item?.kind == IslandKind.MEDIA -> {
+                        currentMedia?.let { controller ->
+                            runCatching { controller.transportControls?.stop() }
+                            removeMedia(controller)
+                        }
                     }
-                } else {
-                    window.collapse()
-                    activity = null
-                    charging = null
-                    render()
+                    item?.kind == IslandKind.NOTIFICATION -> {
+                        notifications.remove(item.key.removePrefix("notification:"))
+                        render()
+                    }
+                    else -> {
+                        window.collapse()
+                        activity = null
+                        charging = null
+                        render()
+                    }
                 }
             }
         }
@@ -570,5 +687,6 @@ internal class IslandController(private val context: Context) {
 
     private companion object {
         const val MAX_ALARM_LEAD_MS = 60L * 60_000L
+        const val MAX_NOTIFICATIONS = 8
     }
 }

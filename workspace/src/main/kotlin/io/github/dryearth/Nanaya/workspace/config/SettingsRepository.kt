@@ -20,6 +20,11 @@ class SettingsRepository(private val context: Context) {
         val blockSystemDragShareEnabled: Boolean = WorkspaceConfigContract.DEFAULT_BLOCK_SYSTEM_DRAG_SHARE_ENABLED,
         val returnAfterSharingEnabled: Boolean = WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED,
         val islandEnabled: Boolean = true,
+        val islandNotifyEnabled: Boolean = true,
+        val islandNotifyNavigation: Boolean = true,
+        val islandNotifyProgress: Boolean = true,
+        val islandNotifyTimer: Boolean = true,
+        val islandNotifyOngoing: Boolean = true,
     )
 
     fun topBarSettings(): TopBarSettings = TopBarSettings(
@@ -45,6 +50,11 @@ class SettingsRepository(private val context: Context) {
         returnAfterSharingEnabled = preferences.getBoolean(KEY_RETURN_AFTER_SHARING_ENABLED,
             WorkspaceConfigContract.DEFAULT_RETURN_AFTER_SHARING_ENABLED),
         islandEnabled = preferences.getBoolean(KEY_ISLAND_ENABLED, true),
+        islandNotifyEnabled = preferences.getBoolean(KEY_ISLAND_NOTIFY_ENABLED, true),
+        islandNotifyNavigation = preferences.getBoolean(KEY_ISLAND_NOTIFY_NAVIGATION, true),
+        islandNotifyProgress = preferences.getBoolean(KEY_ISLAND_NOTIFY_PROGRESS, true),
+        islandNotifyTimer = preferences.getBoolean(KEY_ISLAND_NOTIFY_TIMER, true),
+        islandNotifyOngoing = preferences.getBoolean(KEY_ISLAND_NOTIFY_ONGOING, true),
     )
 
     fun setFourFingerGestureEnabled(enabled: Boolean) {
@@ -104,6 +114,26 @@ class SettingsRepository(private val context: Context) {
         notifyTopContentChanged()
     }
 
+    fun setIslandNotifyEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_ENABLED, enabled).apply()
+    }
+
+    fun setIslandNotifyNavigation(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_NAVIGATION, enabled).apply()
+    }
+
+    fun setIslandNotifyProgress(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_PROGRESS, enabled).apply()
+    }
+
+    fun setIslandNotifyTimer(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_TIMER, enabled).apply()
+    }
+
+    fun setIslandNotifyOngoing(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_ONGOING, enabled).apply()
+    }
+
     private fun notifyTopContentChanged() {
         context.sendBroadcast(android.content.Intent(WorkspaceConfigContract.ACTION_CHANGED)
             .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
@@ -140,6 +170,11 @@ class SettingsRepository(private val context: Context) {
         const val KEY_BLOCK_SYSTEM_DRAG_SHARE_ENABLED = "block_system_drag_share_enabled"
         const val KEY_RETURN_AFTER_SHARING_ENABLED = "return_after_sharing_enabled"
         const val KEY_ISLAND_ENABLED = "island_enabled"
+        const val KEY_ISLAND_NOTIFY_ENABLED = "island_notify_enabled"
+        const val KEY_ISLAND_NOTIFY_NAVIGATION = "island_notify_navigation"
+        const val KEY_ISLAND_NOTIFY_PROGRESS = "island_notify_progress"
+        const val KEY_ISLAND_NOTIFY_TIMER = "island_notify_timer"
+        const val KEY_ISLAND_NOTIFY_ONGOING = "island_notify_ongoing"
         const val COMPONENT_SEPARATOR = "\n"
         const val MAX_TOP_APPS = 36
     }

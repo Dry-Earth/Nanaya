@@ -49,6 +49,16 @@ class WorkspaceSettings(context: Context) {
 
     fun setIslandEnabled(enabled: Boolean) = repository.setIslandEnabled(enabled)
 
+    fun setIslandNotifyEnabled(enabled: Boolean) = repository.setIslandNotifyEnabled(enabled)
+
+    fun setIslandNotifyNavigation(enabled: Boolean) = repository.setIslandNotifyNavigation(enabled)
+
+    fun setIslandNotifyProgress(enabled: Boolean) = repository.setIslandNotifyProgress(enabled)
+
+    fun setIslandNotifyTimer(enabled: Boolean) = repository.setIslandNotifyTimer(enabled)
+
+    fun setIslandNotifyOngoing(enabled: Boolean) = repository.setIslandNotifyOngoing(enabled)
+
     fun appCatalog(): List<LauncherAppRepository.AppEntry> =
         LauncherAppRepository(appContext).load(includeProfiles = false)
 
