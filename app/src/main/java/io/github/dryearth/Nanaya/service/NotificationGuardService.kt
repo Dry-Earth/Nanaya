@@ -18,10 +18,14 @@ class NotificationGuardService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        runCatching {
+            active().forEach { NotificationIslandRelay.onPosted(this, it) }
+        }
     }
 
     override fun onListenerDisconnected() {
         instance = null
+        runCatching { NotificationIslandRelay.onDisconnected(this) }
     }
 
     override fun onDestroy() {

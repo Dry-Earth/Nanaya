@@ -16,6 +16,8 @@ import io.github.dryearth.Nanaya.workspace.trigger.TriggerBroadcastContract
  */
 internal object NotificationIslandRelay {
     private const val THROTTLE_MS = 700L
+    // Notification.FLAG_PROMOTED_ONGOING (API 36); inlined to stay safe on older runtimes.
+    private const val PROMOTED_FLAG = 0x40000
     private val lastSent = HashMap<String, Pair<Long, String>>()
 
     fun onPosted(context: Context, sbn: StatusBarNotification) {
@@ -46,6 +48,13 @@ internal object NotificationIslandRelay {
     fun onRemoved(context: Context, sbn: StatusBarNotification) {
         lastSent.remove(sbn.key)
         send(context, IslandNotificationContract.ACTION_CLEAR, sbn.key)
+    }
+
+    fun onDisconnected(context: Context) {
+        lastSent.clear()
+        val intent = Intent(IslandNotificationContract.ACTION_CLEAR_ALL)
+            .setPackage(TriggerBroadcastContract.SYSTEM_UI_PACKAGE)
+        context.sendBroadcast(intent, TriggerBroadcastContract.CONTROL_PERMISSION)
     }
 
     private fun send(context: Context, action: String, key: String) {
@@ -83,8 +92,10 @@ internal object NotificationIslandRelay {
         val countDown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
             extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
         val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+        val promoted = (notification.flags and PROMOTED_FLAG) != 0
 
         val rank = when {
+            promoted -> IslandNotificationContract.RANK_PROMOTED
             category == Notification.CATEGORY_NAVIGATION && settings.islandNotifyNavigation ->
                 IslandNotificationContract.RANK_NAVIGATION
             (progressMax > 0 || indeterminate ||
@@ -108,6 +119,7 @@ internal object NotificationIslandRelay {
             putLong(IslandNotificationContract.EXTRA_WHEN, notification.`when`)
             putBoolean(IslandNotificationContract.EXTRA_CHRONOMETER, chronometer)
             putBoolean(IslandNotificationContract.EXTRA_COUNT_DOWN, countDown)
+            putBoolean(IslandNotificationContract.EXTRA_PROMOTED, promoted)
             notification.contentIntent?.let {
                 putParcelable(IslandNotificationContract.EXTRA_CONTENT_INTENT, it)
             }
