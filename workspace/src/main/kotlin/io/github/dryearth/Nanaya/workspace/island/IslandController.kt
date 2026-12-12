@@ -52,6 +52,17 @@ internal class IslandController(private val context: Context) {
     private var enabled = false
     private var screenOn = true
 
+    private val bubbleWindow = IslandBubbleWindow(
+        context,
+        object : IslandBubbleView.Callbacks {
+            override fun onBubbleTap() = onBubbleTapInternal()
+            override fun onBubbleSwap() = swapPrimary()
+        },
+    )
+    private var bubbleItem: IslandItem? = null
+    private var bubbleKey: String? = null
+    private var swapKey: String? = null
+
     private val mediaControllers = mutableListOf<MediaController>()
     private val mediaCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
     private var mediaIndex = 0
@@ -89,6 +100,9 @@ internal class IslandController(private val context: Context) {
         if (!value) {
             handler.removeCallbacks(ticker)
             window.hide()
+            bubbleWindow.hide()
+            bubbleKey = null
+            bubbleItem = null
             shownKey = null
         } else {
             handler.post(ticker)
@@ -536,20 +550,30 @@ internal class IslandController(private val context: Context) {
 
     // ---------------- presentation ----------------
 
-    private fun pick(): IslandItem? {
+    private fun orderedItems(): List<IslandItem> {
         val now = SystemClock.elapsedRealtime()
         fun live(item: IslandItem?): Boolean =
             item != null && (item.expiresAt == 0L || item.expiresAt > now)
-        val liveNotifications = notifications.values.filter(::live)
+        val liveNotifications = notifications.values.filter { live(it) }
         val navigation = liveNotifications
             .filter { it.priority == IslandNotificationContract.RANK_NAVIGATION }
             .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        val secondary = liveNotifications
+        val secondaryNotification = liveNotifications
             .filter { it.priority > IslandNotificationContract.RANK_NAVIGATION }
             .minWithOrNull(compareBy<IslandItem> { it.priority }.thenByDescending { it.startsAt })
-        return listOf(activity, navigation, mediaItem, secondary, charging, alarm)
-            .firstOrNull(::live)
+        val base = listOfNotNull(activity, navigation, mediaItem, secondaryNotification, charging, alarm)
+            .filter { live(it) }
+        val pinned = swapKey
+        if (pinned == null) return base
+        val index = base.indexOfFirst { it.key == pinned }
+        if (index < 0) {
+            swapKey = null
+            return base
+        }
+        return listOf(base[index]) + base.filterIndexed { index2, _ -> index2 != index }
     }
+
+    private fun pick(): IslandItem? = orderedItems().firstOrNull()
 
     private fun expire() {
         val now = SystemClock.elapsedRealtime()
@@ -561,12 +585,14 @@ internal class IslandController(private val context: Context) {
 
     private fun render() {
         if (!enabled || !screenOn) return
-        val item = pick()
+        val items = orderedItems()
+        val item = items.firstOrNull()
         if (item == null) {
             if (shownKey != null) {
                 window.hide()
                 shownKey = null
             }
+            syncBubble(items)
             return
         }
         val isNew = shownKey != item.key || !window.isAttached()
@@ -579,16 +605,69 @@ internal class IslandController(private val context: Context) {
         } else {
             window.update(item)
         }
+        syncBubble(items)
+    }
+
+    private fun syncBubble(items: List<IslandItem>) {
+        val secondary = items.drop(1).firstOrNull {
+            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION
+        }
+        if (!enabled || !screenOn || secondary == null || window.isExpanded() ||
+            window.expansion() > 0.05f
+        ) {
+            if (bubbleKey != null) {
+                bubbleWindow.hide()
+                bubbleKey = null
+                bubbleItem = null
+            }
+            return
+        }
+        bubbleItem = secondary
+        bubbleKey = secondary.key
+        val size = window.capsuleSize()
+        val gap = dp(6f)
+        val x = window.capsuleLeft() - gap - size
+        bubbleWindow.show(secondary, x, window.capsuleTop(), size)
+    }
+
+    private fun swapPrimary() {
+        val items = orderedItems()
+        val target = items.drop(1).firstOrNull {
+            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION
+        } ?: return
+        swapKey = target.key
+        render()
+    }
+
+    private fun onBubbleTapInternal() {
+        val item = bubbleItem ?: return
+        when (item.kind) {
+            IslandKind.MEDIA -> {
+                val state = currentMedia?.playbackState?.state
+                if (state == PlaybackState.STATE_PLAYING) {
+                    runCatching { currentMedia?.transportControls?.pause() }
+                } else {
+                    runCatching { currentMedia?.transportControls?.play() }
+                }
+            }
+            else -> runCatching { item.contentIntent?.send() }
+        }
     }
 
     private fun onUserTap() {
         if (!enabled) return
         window.toggle()
+        syncBubble(orderedItems())
         scheduleAutoCollapse()
     }
 
     private fun onUserDrag(fraction: Float, fromExpanded: Boolean) {
         if (!enabled) return
+        if (fraction > 0.1f && bubbleKey != null) {
+            bubbleWindow.hide()
+            bubbleKey = null
+            bubbleItem = null
+        }
         if (fromExpanded && fraction >= 1f) return
         window.dragTo(fraction)
     }
@@ -608,6 +687,7 @@ internal class IslandController(private val context: Context) {
         } else {
             window.settle(expand = fraction > 0.45f)
         }
+        syncBubble(orderedItems())
         scheduleAutoCollapse()
     }
 
@@ -673,6 +753,9 @@ internal class IslandController(private val context: Context) {
                 screenOn = false
                 handler.removeCallbacks(ticker)
                 window.removeForScreenOff()
+                bubbleWindow.hide()
+                bubbleKey = null
+                bubbleItem = null
             } else if (intent.action == Intent.ACTION_SCREEN_ON) {
                 screenOn = true
                 refreshAlarm()
