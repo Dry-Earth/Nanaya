@@ -391,18 +391,18 @@ internal class IslandCapsuleView(
                     val bar = s * 0.09f
                     path.addRect(cx - s * 0.28f, cy - s * 0.24f, cx - s * 0.28f + bar,
                         cy + s * 0.24f, Path.Direction.CW)
-                    path.moveTo(cx - s * 0.15f, cy - s * 0.24f)
-                    path.lineTo(cx + s * 0.26f, cy)
-                    path.lineTo(cx - s * 0.15f, cy + s * 0.24f)
+                    path.moveTo(cx + s * 0.26f, cy - s * 0.24f)
+                    path.lineTo(cx + s * 0.26f, cy + s * 0.24f)
+                    path.lineTo(cx - s * 0.15f, cy)
                     path.close()
                 }
                 Kind.NEXT -> {
                     val bar = s * 0.09f
                     path.addRect(cx + s * 0.19f, cy - s * 0.24f, cx + s * 0.19f + bar,
                         cy + s * 0.24f, Path.Direction.CW)
-                    path.moveTo(cx + s * 0.15f, cy - s * 0.24f)
-                    path.lineTo(cx - s * 0.26f, cy)
-                    path.lineTo(cx + s * 0.15f, cy + s * 0.24f)
+                    path.moveTo(cx - s * 0.26f, cy - s * 0.24f)
+                    path.lineTo(cx - s * 0.26f, cy + s * 0.24f)
+                    path.lineTo(cx + s * 0.15f, cy)
                     path.close()
                 }
                 Kind.MUSIC -> {
