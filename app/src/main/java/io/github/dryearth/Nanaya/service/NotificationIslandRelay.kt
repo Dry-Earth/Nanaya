@@ -64,6 +64,11 @@ internal object NotificationIslandRelay {
         context.sendBroadcast(intent, TriggerBroadcastContract.CONTROL_PERMISSION)
     }
 
+    private fun keywords(raw: String): List<String> =
+        raw.split(',', '，', ' ', '\n')
+            .map { it.trim().lowercase() }
+            .filter(String::isNotEmpty)
+
     private fun build(context: Context, sbn: StatusBarNotification): android.os.Bundle? {
         val settings = SettingsRepository(context).topBarSettings()
         if (!settings.islandNotifyEnabled) return null
@@ -94,6 +99,15 @@ internal object NotificationIslandRelay {
         val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0
         val promoted = (notification.flags and PROMOTED_FLAG) != 0
 
+        if (packageName in settings.islandNotifyBlock) return null
+        if (!promoted && settings.islandNotifyAllow.isNotEmpty() &&
+            packageName !in settings.islandNotifyAllow
+        ) return null
+        val haystack = "$title $text".lowercase()
+        val excludes = keywords(settings.islandNotifyExclude)
+        if (excludes.any { haystack.contains(it) }) return null
+        val includes = keywords(settings.islandNotifyInclude)
+
         val rank = when {
             promoted -> IslandNotificationContract.RANK_PROMOTED
             category == Notification.CATEGORY_NAVIGATION && settings.islandNotifyNavigation ->
@@ -103,7 +117,8 @@ internal object NotificationIslandRelay {
                 IslandNotificationContract.RANK_PROGRESS
             chronometer && settings.islandNotifyTimer ->
                 IslandNotificationContract.RANK_TIMER
-            ongoing && settings.islandNotifyOngoing ->
+            ongoing && settings.islandNotifyOngoing &&
+                (includes.isEmpty() || includes.any { haystack.contains(it) }) ->
                 IslandNotificationContract.RANK_ONGOING
             else -> return null
         }

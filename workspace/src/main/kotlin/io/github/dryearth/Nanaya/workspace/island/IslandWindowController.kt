@@ -53,8 +53,8 @@ internal class IslandWindowController(
         view.bind(item)
     }
 
-    fun updateProgress(progress: Int) {
-        view.updateProgress(progress)
+    fun updateProgress(progress: Int, positionMs: Long, durationMs: Long) {
+        view.updateProgress(progress, positionMs, durationMs)
     }
 
     fun toggle() {

@@ -101,6 +101,11 @@ internal class IslandCapsuleView(
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
+    private val timeView = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        setTextColor(0x66FFFFFF)
+        gravity = Gravity.END
+    }
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(Color.WHITE)
@@ -200,6 +205,13 @@ internal class IslandCapsuleView(
                 addView(closeButton, LinearLayout.LayoutParams(dp(28f), dp(28f)))
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+        )
+        expandedPanel.addView(
+            timeView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4f) },
         )
         expandedPanel.addView(
             progressBar,
@@ -319,7 +331,9 @@ internal class IslandCapsuleView(
                     }
                 },
             )
-            if (item.kind == IslandKind.MEDIA && item.sessionCount > 1) {
+            if ((item.kind == IslandKind.MEDIA || item.kind == IslandKind.NOTIFICATION) &&
+                item.sessionCount > 1
+            ) {
                 append(" ")
                 append(item.sessionIndex + 1)
                 append("/")
@@ -329,6 +343,10 @@ internal class IslandCapsuleView(
         progressBar.visibility = if (item.progress in 0..100) View.VISIBLE else View.GONE
         progressBar.progress = item.progress.coerceIn(0, 100)
         val media = item.media
+        timeView.visibility = if (media != null && media.durationMs > 0L) View.VISIBLE else View.GONE
+        if (media != null && media.durationMs > 0L) {
+            timeView.text = clockText(media.positionMs) + " / " + clockText(media.durationMs)
+        }
         previousButton.visibility = if (media != null) View.VISIBLE else View.GONE
         nextButton.visibility = if (media != null) View.VISIBLE else View.GONE
         playButton.visibility = if (media != null) View.VISIBLE else View.GONE
@@ -336,8 +354,24 @@ internal class IslandCapsuleView(
         controls.visibility = if (media != null) View.VISIBLE else View.GONE
     }
 
-    fun updateProgress(progress: Int) {
+    fun updateProgress(progress: Int, positionMs: Long, durationMs: Long) {
         if (progressBar.visibility == View.VISIBLE) progressBar.progress = progress.coerceIn(0, 100)
+        if (durationMs > 0L) {
+            timeView.visibility = View.VISIBLE
+            timeView.text = clockText(positionMs) + " / " + clockText(durationMs)
+        }
+    }
+
+    private fun clockText(ms: Long): String {
+        val seconds = (ms / 1000L).coerceAtLeast(0L)
+        val h = seconds / 3600L
+        val m = (seconds % 3600L) / 60L
+        val s = seconds % 60L
+        return if (h > 0L) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", m, s)
+        }
     }
 
     private fun collapsedLabel(item: IslandItem): String = when (item.kind) {

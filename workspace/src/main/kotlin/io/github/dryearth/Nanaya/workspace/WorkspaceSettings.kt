@@ -63,6 +63,13 @@ class WorkspaceSettings(context: Context) {
 
     fun setIslandNotifyOngoing(enabled: Boolean) = repository.setIslandNotifyOngoing(enabled)
 
+    fun setIslandNotifyAllow(packages: Set<String>) = repository.setIslandNotifyAllow(packages)
+
+    fun setIslandNotifyBlock(packages: Set<String>) = repository.setIslandNotifyBlock(packages)
+
+    fun setIslandNotifyKeywords(include: String, exclude: String) =
+        repository.setIslandNotifyKeywords(include, exclude)
+
     fun appCatalog(): List<LauncherAppRepository.AppEntry> =
         LauncherAppRepository(appContext).load(includeProfiles = false)
 

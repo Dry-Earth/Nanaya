@@ -27,6 +27,10 @@ class SettingsRepository(private val context: Context) {
         val islandNotifyProgress: Boolean = true,
         val islandNotifyTimer: Boolean = true,
         val islandNotifyOngoing: Boolean = true,
+        val islandNotifyAllow: Set<String> = emptySet(),
+        val islandNotifyBlock: Set<String> = emptySet(),
+        val islandNotifyInclude: String = "",
+        val islandNotifyExclude: String = "",
     )
 
     fun topBarSettings(): TopBarSettings = TopBarSettings(
@@ -63,6 +67,10 @@ class SettingsRepository(private val context: Context) {
         islandNotifyProgress = preferences.getBoolean(KEY_ISLAND_NOTIFY_PROGRESS, true),
         islandNotifyTimer = preferences.getBoolean(KEY_ISLAND_NOTIFY_TIMER, true),
         islandNotifyOngoing = preferences.getBoolean(KEY_ISLAND_NOTIFY_ONGOING, true),
+        islandNotifyAllow = preferences.getStringSet(KEY_ISLAND_NOTIFY_ALLOW, emptySet()).orEmpty().toSet(),
+        islandNotifyBlock = preferences.getStringSet(KEY_ISLAND_NOTIFY_BLOCK, emptySet()).orEmpty().toSet(),
+        islandNotifyInclude = preferences.getString(KEY_ISLAND_NOTIFY_INCLUDE, "").orEmpty(),
+        islandNotifyExclude = preferences.getString(KEY_ISLAND_NOTIFY_EXCLUDE, "").orEmpty(),
     )
 
     fun setFourFingerGestureEnabled(enabled: Boolean) {
@@ -157,6 +165,23 @@ class SettingsRepository(private val context: Context) {
         preferences.edit().putBoolean(KEY_ISLAND_NOTIFY_ONGOING, enabled).apply()
     }
 
+    fun setIslandNotifyAllow(packages: Set<String>) {
+        preferences.edit().putStringSet(KEY_ISLAND_NOTIFY_ALLOW,
+            packages.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
+    }
+
+    fun setIslandNotifyBlock(packages: Set<String>) {
+        preferences.edit().putStringSet(KEY_ISLAND_NOTIFY_BLOCK,
+            packages.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
+    }
+
+    fun setIslandNotifyKeywords(include: String, exclude: String) {
+        preferences.edit()
+            .putString(KEY_ISLAND_NOTIFY_INCLUDE, include)
+            .putString(KEY_ISLAND_NOTIFY_EXCLUDE, exclude)
+            .apply()
+    }
+
     private fun notifyTopContentChanged() {
         context.sendBroadcast(android.content.Intent(WorkspaceConfigContract.ACTION_CHANGED)
             .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
@@ -200,6 +225,10 @@ class SettingsRepository(private val context: Context) {
         const val KEY_ISLAND_NOTIFY_PROGRESS = "island_notify_progress"
         const val KEY_ISLAND_NOTIFY_TIMER = "island_notify_timer"
         const val KEY_ISLAND_NOTIFY_ONGOING = "island_notify_ongoing"
+        const val KEY_ISLAND_NOTIFY_ALLOW = "island_notify_allow"
+        const val KEY_ISLAND_NOTIFY_BLOCK = "island_notify_block"
+        const val KEY_ISLAND_NOTIFY_INCLUDE = "island_notify_include"
+        const val KEY_ISLAND_NOTIFY_EXCLUDE = "island_notify_exclude"
         const val COMPONENT_SEPARATOR = "\n"
         const val MAX_TOP_APPS = 36
     }

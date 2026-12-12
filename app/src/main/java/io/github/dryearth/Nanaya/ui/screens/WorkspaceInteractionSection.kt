@@ -10,8 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import io.github.dryearth.Nanaya.ui.components.GlassPanel
 import io.github.dryearth.Nanaya.ui.components.SectionHeader
 import io.github.dryearth.Nanaya.ui.theme.Glass
 import io.github.dryearth.Nanaya.workspace.WorkspaceSettings
+import io.github.dryearth.Nanaya.workspace.apps.LauncherAppRepository
 import io.github.dryearth.Nanaya.workspace.config.SettingsRepository
 import io.github.dryearth.Nanaya.workspace.island.IslandActivityContract
 
@@ -32,6 +35,13 @@ internal fun WorkspaceInteractionSection(
     onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<LauncherAppRepository.AppEntry>>(emptyList()) }
+    var showRules by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            apps = settings.appCatalog()
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader("交互", "手势、窗口动画与导航")
         GlassPanel {
@@ -92,6 +102,24 @@ internal fun WorkspaceInteractionSection(
                     settings.setIslandNotifyOngoing(it)
                     onChanged()
                 }
+                var include by remember(state.islandNotifyInclude) {
+                    mutableStateOf(state.islandNotifyInclude)
+                }
+                var exclude by remember(state.islandNotifyExclude) {
+                    mutableStateOf(state.islandNotifyExclude)
+                }
+                TextField(include, "包含关键字（空格分隔，仅常驻通知）") {
+                    include = it
+                    settings.setIslandNotifyKeywords(include, exclude)
+                }
+                TextField(exclude, "排除关键字（空格分隔）") {
+                    exclude = it
+                    settings.setIslandNotifyKeywords(include, exclude)
+                }
+                ActionButton(
+                    "应用规则（屏蔽 ${state.islandNotifyBlock.size} / 仅允许 ${state.islandNotifyAllow.size}）",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { showRules = true }
             }
             var islandScale by remember(state.islandScale) {
                 mutableFloatStateOf(state.islandScale.toFloat())
@@ -147,5 +175,21 @@ internal fun WorkspaceInteractionSection(
                 steps = 8,
             )
         }
+    }
+    if (showRules) {
+        IslandAppRulesDialog(
+            apps = apps,
+            allow = state.islandNotifyAllow,
+            block = state.islandNotifyBlock,
+            onAllowChanged = {
+                settings.setIslandNotifyAllow(it)
+                onChanged()
+            },
+            onBlockChanged = {
+                settings.setIslandNotifyBlock(it)
+                onChanged()
+            },
+            onDismiss = { showRules = false },
+        )
     }
 }
