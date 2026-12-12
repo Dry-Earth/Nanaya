@@ -59,7 +59,12 @@ import io.github.dryearth.Nanaya.ui.components.ToastEffect
 import io.github.dryearth.Nanaya.ui.theme.Glass
 
 @Composable
-fun SecurityScreen(vm: ButlerViewModel, onOpenSpecial: () -> Unit, onOpenDomain: () -> Unit) {
+fun SecurityScreen(
+    vm: ButlerViewModel,
+    onOpenSpecial: () -> Unit,
+    onOpenDomain: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+) {
     val state by vm.security.collectAsStateWithLifecycle()
     LaunchedEffect(state.scanning) { NanayaStatus.setScanning(state.scanning) }
     DisposableEffect(Unit) { onDispose { NanayaStatus.setScanning(false) } }
@@ -155,6 +160,22 @@ fun SecurityScreen(vm: ButlerViewModel, onOpenSpecial: () -> Unit, onOpenDomain:
                             color = Glass.Rose,
                         )
                     }
+                }
+            }
+        }
+
+        item {
+            GlassPanel(corner = 14.dp, padding = PaddingValues(14.dp), onClick = onOpenPrivacy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("隐私仪表盘", style = MaterialTheme.typography.titleMedium, color = Glass.Text)
+                        Text(
+                            "实时查看谁在占用相机、麦克风、位置和剪贴板",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Glass.Muted,
+                        )
+                    }
+                    Text("›", style = MaterialTheme.typography.headlineMedium, color = Glass.Faint)
                 }
             }
         }
