@@ -51,6 +51,8 @@ internal class IslandWindowController(
     fun update(item: IslandItem) {
         current = item
         view.bind(item)
+        // A newly visible progress bar or duration changes the card height.
+        if (attached) applyExpansion(lastApplied)
     }
 
     fun updateProgress(progress: Int, positionMs: Long, durationMs: Long) {
@@ -323,7 +325,10 @@ internal class IslandWindowController(
         return min(screenWidth - dp(32f), max(dp(300f), (dp(400f) * scale).toInt()))
     }
 
-    private fun expandedHeight(): Int = collapsedHeight() + dp(150f)
+    /** The window matches the card's measured height, so no empty band is left
+      * between the camera hole and the first row. */
+    private fun expandedHeight(): Int =
+        max(collapsedHeight(), view.expandedHeightFor(expandedWidth()))
 
     private fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
 }

@@ -18,6 +18,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.View.MeasureSpec
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -181,7 +182,7 @@ internal class IslandCapsuleView(
         addView(collapsedRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         collapsedRow.addView(collapsedIcon, LinearLayout.LayoutParams(dp(20f), dp(20f)))
         collapsedRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        collapsedRow.addView(collapsedLabel, LinearLayout.LayoutParams(dp(34f), dp(16f)))
+        collapsedRow.addView(collapsedLabel, LinearLayout.LayoutParams(dp(40f), dp(16f)))
         addView(
             expandedPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -277,6 +278,17 @@ internal class IslandCapsuleView(
         height / 2f
     } else {
         dp(24f) * expansion + (height / 2f) * (1f - expansion)
+    }
+
+    /** Height the expanded card needs at [width]: the window grows to exactly
+      * that, so a card without media controls ends below its last row instead of
+      * leaving an empty black band under the hole. */
+    fun expandedHeightFor(width: Int): Int {
+        expandedPanel.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+        )
+        return expandedPanel.measuredHeight
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -379,7 +391,12 @@ internal class IslandCapsuleView(
         IslandKind.CHARGING -> item.title
         IslandKind.ALARM -> item.title
         IslandKind.ACTIVITY -> if (item.progress in 0..100) "${item.progress}%" else "动态"
-        IslandKind.NOTIFICATION -> if (item.progress in 0..100) "${item.progress}%" else "通知"
+        IslandKind.NOTIFICATION -> when {
+            // A timer or stopwatch only needs its remaining time here.
+            item.chronometerBase > 0L -> item.subtitle
+            item.progress in 0..100 -> "${item.progress}%"
+            else -> "通知"
+        }
     }
 
     private fun iconButton(kind: IconView.Kind, onClick: () -> Unit): IconView =
