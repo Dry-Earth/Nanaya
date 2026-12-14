@@ -1099,11 +1099,11 @@ class WorkspaceWindowController(
             context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
     }.getOrDefault(false)
 
-    /** Landscape 16:9 canvas spanning the control strip; the portrait geometry
-      * reserves at least this thickness, so the canvas fills it edge to edge. */
+    /** Canvas matching the secondary page exactly (its long side by the control
+      * strip thickness), so a landscape app fills the window without letterboxing. */
     private fun secondaryCanvas(geometry: WorkspaceGeometry): SlotGeometry {
-        val width = minOf(geometry.screenWidth, geometry.screenHeight)
-        val height = width * 9 / 16
+        val width = minOf(geometry.availableWidth, geometry.availableHeight)
+        val height = geometry.topHeight
         return SlotGeometry(width, height, height * 160 / SECONDARY_CANVAS_HEIGHT_DP)
     }
 

@@ -267,9 +267,10 @@ internal class WorkspaceViewport(
 
     private companion object {
         const val MODE_KEY = "navigation_buttons_enabled"
-        // v5: the top reservation hugs the visible punch-hole, not the full inset.
-        const val BUTTONS_PREFIX = "buttons_v5:"
-        const val FULL_PREFIX = "full_v5:"
+        // v6: the control strip is solved at the canvas aspect so no window
+        // letterboxes its app; earlier caches kept the 16:9 strip override.
+        const val BUTTONS_PREFIX = "buttons_v6:"
+        const val FULL_PREFIX = "full_v6:"
         const val MAX_PROFILES = 16
     }
 }

@@ -144,11 +144,11 @@ data class WorkspaceGeometry(
             val count = WORKSPACE_SLOT_COUNT
             val contentLongSide = (count * (shortSide - gap).toDouble() * longSide / shortSide +
                 (count - 1) * gap) / (count + 1)
-            // The secondary page shows a 16:9 canvas spanning the control strip.
-            // Reserve at least that thickness in portrait so it fills edge to edge.
-            val secondaryMinimum = if (landscape) 1 else (shortSide * 9f / 16f).roundToInt()
+            // The secondary canvas is sized to exactly span the control strip, so
+            // the solved thickness keeps the strip, the main window and every rail
+            // slot at the recorded canvas aspect: no window letterboxes its app.
             val controlThickness = (longSide - contentLongSide).roundToInt()
-                .coerceAtLeast(secondaryMinimum).coerceIn(1, longSide - 1)
+                .coerceIn(1, longSide - 1)
             val mainShortSide = (shortSide.toDouble() * (longSide - controlThickness) / longSide)
                 .roundToInt().coerceIn(1, shortSide - 1)
             return WorkspaceGeometry(
