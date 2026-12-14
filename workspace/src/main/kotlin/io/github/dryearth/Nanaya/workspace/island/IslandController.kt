@@ -414,6 +414,7 @@ internal class IslandController(private val context: Context) {
             when (intent.action) {
                 IslandActivityContract.ACTION_SYNC -> {
                     val item = parseActivity(intent) ?: return
+                    if (activity?.key != item.key) swapKey = null
                     activity = item
                     render()
                 }
@@ -466,12 +467,21 @@ internal class IslandController(private val context: Context) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }.getOrNull()
 
+    private val icons = HashMap<String, Bitmap?>()
+    private val labels = HashMap<String, String>()
+
+    /** Icons and labels are resolved once: progress notifications re-sync every
+      * 700 ms, and both lookups run on the main thread. */
     private fun appIcon(pkg: String): Bitmap? {
         if (pkg.isBlank()) return null
-        return runCatching {
+        if (icons.containsKey(pkg)) return icons[pkg]
+        if (icons.size >= 32) icons.clear()
+        val icon = runCatching {
             val drawable = context.packageManager.getApplicationIcon(pkg)
             drawableToBitmap(drawable)
         }.getOrNull()
+        icons[pkg] = icon
+        return icon
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap {
@@ -501,6 +511,9 @@ internal class IslandController(private val context: Context) {
                 return
             }
             val item = parseNotification(intent, key) ?: return
+            // A brand-new notification wins over a user's previous swap;
+            // updates to an existing one leave it alone.
+            if (!notifications.containsKey(key)) swapKey = null
             notifications[key] = item
             while (notifications.size > MAX_NOTIFICATIONS) {
                 val oldest = notifications.entries.minByOrNull { it.value.startsAt } ?: break
@@ -697,7 +710,8 @@ internal class IslandController(private val context: Context) {
 
     private fun syncBubble(items: List<IslandItem>) {
         val secondary = items.drop(1).firstOrNull {
-            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION
+            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION ||
+            it.kind == IslandKind.ACTIVITY
         }
         if (!enabled || !screenOn || secondary == null || window.isExpanded() ||
             window.expansion() > 0.05f
@@ -720,7 +734,8 @@ internal class IslandController(private val context: Context) {
     private fun swapPrimary() {
         val items = orderedItems()
         val target = items.drop(1).firstOrNull {
-            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION
+            it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION ||
+            it.kind == IslandKind.ACTIVITY
         } ?: return
         swapKey = target.key
         render()
@@ -819,8 +834,12 @@ internal class IslandController(private val context: Context) {
                     }
                     else -> {
                         window.collapse()
-                        activity = null
-                        charging = null
+                        when (item?.kind) {
+                            IslandKind.ACTIVITY -> activity = null
+                            IslandKind.CHARGING -> charging = null
+                            IslandKind.ALARM -> alarm = null
+                            else -> Unit
+                        }
                         render()
                     }
                 }
@@ -829,10 +848,16 @@ internal class IslandController(private val context: Context) {
         scheduleAutoCollapse()
     }
 
-    private fun labelOf(pkg: String): String = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    private fun labelOf(pkg: String): String {
+        labels[pkg]?.let { return it }
+        val label = runCatching {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+        if (labels.size >= 64) labels.clear()
+        labels[pkg] = label
+        return label
+    }
 
     private fun applyOrientation() {
         val next = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
