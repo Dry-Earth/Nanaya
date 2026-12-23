@@ -23,6 +23,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Test island media selection
+        run: |
+          kotlinc workspace/src/main/kotlin/io/github/dryearth/Nanaya/workspace/island/MediaSelection.kt \
+            tests/MediaSelectionTest.kt -include-runtime -d "$RUNNER_TEMP/island-tests.jar"
+          java -jar "$RUNNER_TEMP/island-tests.jar"
+
       - name: Install platform
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
