@@ -127,21 +127,6 @@ internal class IslandWindowController(
         expanded = false
     }
 
-    fun removeForScreenOff() {
-        animator?.cancel()
-        animator = null
-        detach()
-    }
-
-    fun restoreForScreenOn() {
-        if (current != null && !attached) {
-            attach()
-            view.bind(current!!)
-            applyExpansion(if (expanded) 1f else 0f)
-            render()
-        }
-    }
-
     private fun render() {
         val item = current ?: return
         if (!attached) return

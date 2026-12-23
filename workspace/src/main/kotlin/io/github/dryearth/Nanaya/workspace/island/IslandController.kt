@@ -52,8 +52,8 @@ internal class IslandController(private val context: Context) {
 
     private var started = false
     private var enabled = false
-    private var screenOn = true
-    private var landscape = false
+    private var screenOn = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+    private var landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private val bubbleWindow = IslandBubbleWindow(
         context,
@@ -67,14 +67,11 @@ internal class IslandController(private val context: Context) {
     private var swapKey: String? = null
     private var notificationKey: String? = null
 
-    private val mediaControllers = mutableListOf<MediaController>()
-    private val mediaCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
-    /** Sessions the user closed with ×; hidden until they stop and play again. */
-    private val dismissedMedia = mutableSetOf<MediaSession.Token>()
-    private val dismissedStopped = mutableSetOf<MediaSession.Token>()
-    private var mediaIndex = 0
+    private val sessions = linkedMapOf<MediaSession.Token, Session>()
+    private val selection = MediaSelection<MediaSession.Token>()
+    private var selected: MediaSession.Token? = null
     private val currentMedia: MediaController?
-        get() = mediaControllers.getOrNull(mediaIndex)
+        get() = sessions[selected]?.controller
     private var mediaItem: IslandItem? = null
     private val notifications = LinkedHashMap<String, IslandItem>()
     private var activity: IslandItem? = null
@@ -86,12 +83,11 @@ internal class IslandController(private val context: Context) {
 
     private val ticker = object : Runnable {
         override fun run() {
-            if (!enabled || !screenOn) return
+            if (!enabled || !screenOn || landscape) return
             expire()
             refreshMediaProgress()
             tickChronometer()
             render()
-            handler.postDelayed(this, 1_000L)
         }
     }
 
@@ -105,37 +101,23 @@ internal class IslandController(private val context: Context) {
     fun setEnabled(value: Boolean) {
         if (enabled == value) return
         enabled = value
-        if (!value) {
-            handler.removeCallbacks(ticker)
-            window.hide()
-            bubbleWindow.hide()
-            bubbleKey = null
-            bubbleItem = null
-            shownKey = null
-            renderedItem = null
-        } else {
-            handler.post(ticker)
-            render()
-        }
+        if (value) resumeIsland() else hideIsland()
     }
 
     fun setScale(percent: Int) {
         window.setScale(percent)
         render()
-        syncBubble(orderedItems())
     }
 
     fun setBottomMargin(tenths: Int) {
         window.setBottomMargin(tenths)
         render()
-        syncBubble(orderedItems())
     }
 
     private fun registerSources() {
         runCatching {
             val manager = context.getSystemService(MediaSessionManager::class.java)
-            manager?.addOnActiveSessionsChangedListener(sessionsListener, null)
-            onSessions(manager?.getActiveSessions(null).orEmpty())
+            manager?.addOnActiveSessionsChangedListener(sessionsListener, null, handler)
         }.onFailure {
             WorkspaceLog.warn("island", "Media sessions unavailable", it)
         }
@@ -143,6 +125,7 @@ internal class IslandController(private val context: Context) {
         val powerFilter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
         runCatching {
             val sticky = context.registerReceiver(powerReceiver, powerFilter, Context.RECEIVER_EXPORTED)
@@ -157,6 +140,7 @@ internal class IslandController(private val context: Context) {
         val screenFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
         runCatching {
@@ -180,6 +164,7 @@ internal class IslandController(private val context: Context) {
         val notificationFilter = IntentFilter().apply {
             addAction(IslandNotificationContract.ACTION_SYNC)
             addAction(IslandNotificationContract.ACTION_CLEAR)
+            addAction(IslandNotificationContract.ACTION_CLEAR_ALL)
         }
         runCatching {
             context.registerReceiver(
@@ -196,172 +181,84 @@ internal class IslandController(private val context: Context) {
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            handler.post { onSessions(controllers.orEmpty()) }
+            onSessions(controllers.orEmpty())
         }
 
-    private fun attachMedia(controller: MediaController) {
-        if (mediaCallbacks.containsKey(controller)) return
-        val callback = object : MediaController.Callback() {
-            override fun onPlaybackStateChanged(state: PlaybackState?) {
-                handler.post { onMediaStateChanged(controller) }
-            }
+    private inner class Session(val controller: MediaController) : MediaController.Callback() {
+        val token = controller.sessionToken
+        var state: PlaybackState? = null
+        var metadata: MediaMetadata? = null
+        val playing get() = state?.state == PlaybackState.STATE_PLAYING ||
+            state?.state == PlaybackState.STATE_BUFFERING
 
-            override fun onMetadataChanged(metadata: MediaMetadata?) {
-                handler.post { refreshMedia() }
-            }
-
-            override fun onSessionDestroyed() {
-                handler.post { removeMedia(controller) }
-            }
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (sessions[token] !== this) return
+            this.state = state
+            selection.observe(token, playing)
+            refreshMedia()
         }
-        runCatching { controller.registerCallback(callback, handler) }
-        mediaCallbacks[controller] = callback
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (sessions[token] !== this) return
+            this.metadata = metadata
+            refreshMedia()
+        }
+
+        override fun onSessionDestroyed() {
+            if (sessions[token] !== this) return
+            detach()
+            refreshMedia()
+        }
+
+        fun detach() {
+            sessions.remove(token)
+            selection.forget(token)
+            runCatching { controller.unregisterCallback(this) }
+        }
     }
-
-    private fun removeMedia(controller: MediaController) {
-        mediaCallbacks.remove(controller)?.let { callback ->
-            runCatching { controller.unregisterCallback(callback) }
-        }
-        dismissedMedia.remove(controller.sessionToken)
-        dismissedStopped.remove(controller.sessionToken)
-        val index = mediaControllers.indexOf(controller)
-        if (index < 0) return
-        mediaControllers.removeAt(index)
-        if (mediaControllers.isEmpty()) {
-            mediaIndex = 0
-        } else {
-            if (index < mediaIndex) mediaIndex--
-            mediaIndex = mediaIndex.coerceIn(0, mediaControllers.lastIndex)
-        }
-        mediaItem = null
-        refreshMedia()
-    }
-
-    private fun detachAllMedia() {
-        mediaCallbacks.forEach { (controller, callback) ->
-            runCatching { controller.unregisterCallback(callback) }
-        }
-        mediaCallbacks.clear()
-    }
-
-    private fun isPlaying(controller: MediaController): Boolean =
-        controller.playbackState?.state == PlaybackState.STATE_PLAYING ||
-            controller.playbackState?.state == PlaybackState.STATE_BUFFERING
 
     private fun onSessions(controllers: List<MediaController>) {
-        if (controllers.isEmpty() && mediaControllers.isNotEmpty()) {
-            // Paused sessions can drop out of the active list. Keep them until
-            // the session is actually destroyed so the island does not blink out.
-            refreshMedia()
-            return
-        }
         val tokens = controllers.map { it.sessionToken }.toSet()
-        dismissedMedia.retainAll(tokens)
-        dismissedStopped.retainAll(tokens)
-        // Keep every active session, even before it has metadata: playback
-        // metadata often lands after the session appears, and only an attached
-        // callback can tell us about it. These sort after playable sessions.
-        val viable = controllers.sortedWith(
-            compareByDescending<MediaController> { isPlaying(it) }
-                .thenByDescending { it.metadata != null },
-        )
-        val token = currentMedia?.sessionToken
-        detachAllMedia()
-        val previous = mediaControllers.toList()
-        mediaControllers.clear()
-        mediaControllers.addAll(viable)
-        val previousIndex = previous.indexOfFirst { it.sessionToken == token }
-        val playingIndex = viable.indexOfFirst { isPlaying(it) }
-        mediaIndex = when {
-            previousIndex < 0 -> playingIndex.coerceAtLeast(0)
-            isPlaying(previous[previousIndex]) -> previousIndex.coerceAtMost(viable.lastIndex)
-            playingIndex >= 0 -> playingIndex
-            else -> previousIndex.coerceAtMost(viable.lastIndex)
+        sessions.values.filter { it.token !in tokens }.forEach { it.detach() }
+        for (controller in controllers) {
+            val token = controller.sessionToken
+            val session = sessions[token] ?: Session(controller)
+            if (token !in sessions) {
+                try {
+                    controller.registerCallback(session, handler)
+                } catch (error: Exception) {
+                    WorkspaceLog.warn("island", "Media callback unavailable", error)
+                    continue
+                }
+                sessions[token] = session
+            }
+            session.state = controller.playbackState
+            session.metadata = controller.metadata
+            selection.observe(token, session.playing)
         }
-        viable.forEach(::attachMedia)
-        mediaItem = null
         refreshMedia()
     }
 
     private fun switchMedia(forward: Boolean) {
-        if (mediaControllers.size < 2) return
-        mediaIndex = (mediaIndex + if (forward) 1 else mediaControllers.size - 1) %
-            mediaControllers.size
-        mediaItem = null
-        refreshMedia()
+        if ((mediaItem?.sessionCount ?: 0) > 1) refreshMedia(if (forward) 1 else -1)
     }
 
-    /** A session changed state: follow it if it started playing while the
-      * current one is idle, so a second player is not hidden behind a paused one. */
-    private fun onMediaStateChanged(controller: MediaController) {
-        if (isPlaying(controller)) {
-            val index = mediaControllers.indexOfFirst { it.sessionToken == controller.sessionToken }
-            val currentPlaying = currentMedia?.let { isShowable(it) && isPlaying(it) } == true
-            if (index >= 0 && !currentPlaying) {
-                mediaIndex = index
-                mediaItem = null
-            }
+    private fun refreshMedia(step: Int = 0) {
+        if (!enabled || !screenOn || landscape) return
+        val visible = sessions.values.filter {
+            selection.visible(it.token, it.playing, it.metadata != null)
+        }.map { it.token }
+        selected = selection.select(visible, selected, step) {
+            sessions.getValue(it).state?.state == PlaybackState.STATE_PLAYING
         }
-        refreshMedia()
-    }
-
-    /** A session earns the island while it plays, has metadata, or was not
-      * dismissed with ×. Dismissed ones return after they stop and play again. */
-    private fun isShowable(controller: MediaController): Boolean {
-        val token = controller.sessionToken
-        val playing = isPlaying(controller)
-        return if (token in dismissedMedia) {
-            playing && token in dismissedStopped
-        } else {
-            playing || controller.metadata != null
-        }
-    }
-
-    private fun refreshMedia() {
-        val controller = currentMedia
-        if (controller == null) {
+        val session = sessions[selected]
+        if (session == null) {
             mediaItem = null
             render()
             return
         }
-        val state = controller.playbackState
-        val playing = isPlaying(controller)
-        val token = controller.sessionToken
-        if (token in dismissedMedia) {
-            if (!playing) dismissedStopped.add(token)
-            if (!isShowable(controller)) {
-                // Move to another session if the closed one was the current one.
-                val alternate = mediaControllers.indices.firstOrNull {
-                    it != mediaIndex && isShowable(mediaControllers[it])
-                }
-                if (alternate != null) {
-                    mediaIndex = alternate
-                    mediaItem = null
-                    refreshMedia()
-                    return
-                }
-                mediaItem = null
-                render()
-                return
-            }
-            dismissedMedia.remove(token)
-            dismissedStopped.remove(token)
-        }
-        val metadata = controller.metadata
-        if (metadata == null && !playing) {
-            val alternate = mediaControllers.indices.firstOrNull {
-                it != mediaIndex && isShowable(mediaControllers[it])
-            }
-            if (alternate != null) {
-                mediaIndex = alternate
-                mediaItem = null
-                refreshMedia()
-                return
-            }
-            mediaItem = null
-            render()
-            return
-        }
+        val controller = session.controller
+        val metadata = session.metadata
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?.takeIf { it.isNotBlank() }
             ?: labelOf(controller.packageName)
@@ -369,7 +266,7 @@ internal class IslandController(private val context: Context) {
             ?.takeIf { it.isNotBlank() }
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        val position = positionOf(state)
+        val position = positionOf(session.state, duration)
         val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
@@ -377,16 +274,16 @@ internal class IslandController(private val context: Context) {
         val progress = if (duration > 0L) ((position * 100) / duration).toInt() else -1
         mediaItem = IslandItem(
             kind = IslandKind.MEDIA,
-            key = "media:${controller.packageName}:$mediaIndex",
+            key = "media:${controller.packageName}:${session.token.hashCode()}",
             title = title,
             subtitle = subtitle,
             progress = progress.coerceIn(-1, 100),
             art = art,
             iconRes = 0,
             contentIntent = controller.sessionActivity,
-            media = IslandMedia(playing, position, duration),
-            sessionIndex = mediaIndex,
-            sessionCount = mediaControllers.size,
+            media = IslandMedia(session.playing, position, duration),
+            sessionIndex = visible.indexOf(session.token),
+            sessionCount = visible.size,
             sourceLabel = labelOf(controller.packageName),
         )
         render()
@@ -394,25 +291,27 @@ internal class IslandController(private val context: Context) {
 
     private fun refreshMediaProgress() {
         val item = mediaItem ?: return
-        val controller = currentMedia ?: return
-        val state = controller.playbackState ?: return
+        val state = sessions[selected]?.state ?: return
         if (state.state != PlaybackState.STATE_PLAYING) return
-        val position = positionOf(state)
-        val duration = item.media?.durationMs ?: 0L
+        val media = item.media ?: return
+        val duration = media.durationMs
         if (duration <= 0L) return
+        val position = positionOf(state, duration)
         val progress = ((position * 100) / duration).toInt().coerceIn(0, 100)
-        if (progress != item.progress) {
-            mediaItem = item.copy(progress = progress, media = item.media?.copy(positionMs = position))
-            window.updateProgress(progress, position, duration)
+        if (progress != item.progress || position / 1000 != media.positionMs / 1000) {
+            val updated = item.copy(progress = progress, media = media.copy(positionMs = position))
+            mediaItem = updated
+            if (renderedItem == item) {
+                window.updateProgress(progress, position, duration)
+                renderedItem = updated
+            }
         }
     }
 
-    private fun positionOf(state: PlaybackState?): Long {
+    private fun positionOf(state: PlaybackState?, duration: Long): Long {
         if (state == null) return 0L
-        val base = state.position
-        if (state.state != PlaybackState.STATE_PLAYING) return base
-        val elapsed = SystemClock.elapsedRealtime() - state.lastPositionUpdateTime
-        return (base + elapsed).coerceAtLeast(0L)
+        val speed = if (state.state == PlaybackState.STATE_PLAYING) state.playbackSpeed else 0f
+        return mediaPosition(state.position, state.lastPositionUpdateTime, SystemClock.elapsedRealtime(), speed, duration)
     }
 
     // ---------------- power ----------------
@@ -432,6 +331,10 @@ internal class IslandController(private val context: Context) {
                     }
                 }
                 Intent.ACTION_POWER_CONNECTED -> showCharging()
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    charging = null
+                    render()
+                }
             }
         }
     }
@@ -656,7 +559,6 @@ internal class IslandController(private val context: Context) {
             if (text == item.subtitle) return@forEach
             val updated = item.copy(subtitle = text)
             notifications[rawKey] = updated
-            if (shownKey == updated.key) window.update(updated)
         }
     }
 
@@ -738,7 +640,7 @@ internal class IslandController(private val context: Context) {
             }
             return
         }
-        switchMedia(forward)
+        if (primary?.kind == IslandKind.MEDIA) switchMedia(forward)
     }
 
     private fun pick(): IslandItem? = orderedItems().firstOrNull()
@@ -756,6 +658,8 @@ internal class IslandController(private val context: Context) {
         val items = orderedItems()
         val item = items.firstOrNull()
         if (item == null) {
+            handler.removeCallbacks(ticker)
+            handler.removeCallbacks(autoCollapse)
             if (shownKey != null) {
                 window.hide()
                 shownKey = null
@@ -764,6 +668,7 @@ internal class IslandController(private val context: Context) {
             syncBubble(items)
             return
         }
+        if (!handler.hasCallbacks(ticker)) handler.postDelayed(ticker, 1_000L)
         val isNew = shownKey != item.key || !window.isAttached()
         val wasExpanded = window.isExpanded()
         if (isNew) {
@@ -784,7 +689,7 @@ internal class IslandController(private val context: Context) {
             it.kind == IslandKind.MEDIA || it.kind == IslandKind.NOTIFICATION ||
             it.kind == IslandKind.ACTIVITY
         }
-        if (!enabled || !screenOn || secondary == null || window.isExpanded() ||
+        if (!enabled || !screenOn || landscape || secondary == null || window.isExpanded() ||
             window.expansion() > 0.05f
         ) {
             if (bubbleKey != null) {
@@ -894,16 +799,9 @@ internal class IslandController(private val context: Context) {
                 val item = pick()
                 when {
                     item?.kind == IslandKind.MEDIA -> {
-                        currentMedia?.let { controller ->
-                            runCatching { controller.transportControls?.stop() }
-                            // Keep the callback attached and hide by token: the
-                            // session usually stays active, and playing again
-                            // must bring the island back.
-                            dismissedMedia.add(controller.sessionToken)
-                            if (!isPlaying(controller)) {
-                                dismissedStopped.add(controller.sessionToken)
-                            }
-                            mediaItem = null
+                        sessions[selected]?.let { session ->
+                            selection.close(session.token, session.playing)
+                            runCatching { session.controller.transportControls.stop() }
                             refreshMedia()
                         }
                     }
@@ -938,20 +836,37 @@ internal class IslandController(private val context: Context) {
         return label
     }
 
+    private fun hideIsland() {
+        handler.removeCallbacks(ticker)
+        handler.removeCallbacks(autoCollapse)
+        window.hide()
+        bubbleWindow.hide()
+        bubbleKey = null
+        bubbleItem = null
+        shownKey = null
+        renderedItem = null
+    }
+
+    private fun resumeIsland() {
+        if (!enabled || !screenOn || landscape) return
+        expire()
+        tickChronometer()
+        val active = runCatching {
+            context.getSystemService(MediaSessionManager::class.java)?.getActiveSessions(null)
+        }.onFailure { WorkspaceLog.warn("island", "Unable to sync media", it) }.getOrNull()
+        if (active != null) onSessions(active) else refreshMedia()
+        refreshAlarm()
+    }
+
     private fun applyOrientation() {
         val next = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (next == landscape) return
         landscape = next
         if (next) {
-            window.hide()
-            bubbleWindow.hide()
-            bubbleKey = null
-            bubbleItem = null
-            shownKey = null
-            renderedItem = null
+            hideIsland()
         } else {
             window.refreshGeometry()
-            render()
+            resumeIsland()
         }
     }
 
@@ -963,17 +878,10 @@ internal class IslandController(private val context: Context) {
             }
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 screenOn = false
-                handler.removeCallbacks(ticker)
-                window.removeForScreenOff()
-                bubbleWindow.hide()
-                bubbleKey = null
-                bubbleItem = null
-            } else if (intent.action == Intent.ACTION_SCREEN_ON) {
+                hideIsland()
+            } else if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT) {
                 screenOn = true
-                refreshAlarm()
-                window.restoreForScreenOn()
-                handler.removeCallbacks(ticker)
-                handler.post(ticker)
+                resumeIsland()
             }
         }
     }

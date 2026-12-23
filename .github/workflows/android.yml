@@ -54,7 +54,7 @@ jobs:
           BUTLER_KEY_PASSWORD: ${{ secrets.BUTLER_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew --no-daemon assembleRelease \
+          ./gradlew --no-daemon :workspace:testReleaseUnitTest assembleRelease \
             -PbutlerCompileSdk=$BUTLER_COMPILE_SDK \
             -PbutlerTargetSdk=$BUTLER_COMPILE_SDK 2>&1 | tee build.log
           if [ "${PIPESTATUS[0]}" != "0" ]; then
